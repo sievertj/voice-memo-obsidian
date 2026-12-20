@@ -93,6 +93,8 @@ final class MonitorModel: ObservableObject {
     @Published var refreshed = Date()
     @Published var audioDirURL: URL = configuredAudioDirURL
     @Published var vaultName: String = configuredVaultName
+    @Published var reanalyzingPath: String? = nil
+    @Published var reanalyzeError: String? = nil
 
     var busy: Bool { state != "idle" }
 
@@ -203,6 +205,62 @@ final class MonitorModel: ObservableObject {
             proc.waitUntilExit()
         }
     }
+
+    func reanalyze(note: FileItem) {
+        guard reanalyzingPath == nil else { return }
+        let notePath = note.id.path
+        reanalyzingPath = notePath
+        reanalyzeError = nil
+        DispatchQueue.global(qos: .userInitiated).async {
+            let script = homeURL.appendingPathComponent(".local/bin/summarize_transcript.py").path
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+            proc.arguments = ["python3", script, "--reanalyze", notePath]
+            var env = ProcessInfo.processInfo.environment
+            env["HOME"] = homeURL.path
+            env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+            proc.environment = env
+            let pipe = Pipe()
+            proc.standardOutput = pipe
+            proc.standardError = pipe
+            var exitCode: Int32 = -1
+            var output = ""
+            do {
+                try proc.run()
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                proc.waitUntilExit()
+                exitCode = proc.terminationStatus
+                output = String(data: data, encoding: .utf8) ?? ""
+            } catch {
+                output = "Could not start re-analyze: \(error.localizedDescription)"
+            }
+            let stamp = timeFmt.string(from: Date())
+            let name = URL(fileURLWithPath: notePath).lastPathComponent
+            var entry = "[\(stamp)] Re-analyze \(name)\n"
+            for line in output.split(separator: "\n", omittingEmptySubsequences: true) {
+                entry += "[\(stamp)] \(line)\n"
+            }
+            entry += "[\(stamp)] Re-analyze finished (exit \(exitCode))\n"
+            try? FileManager.default.createDirectory(at: stateDirURL, withIntermediateDirectories: true)
+            if let data = entry.data(using: .utf8) {
+                if let handle = try? FileHandle(forWritingTo: logURL) {
+                    handle.seekToEndOfFile()
+                    handle.write(data)
+                    try? handle.close()
+                } else {
+                    try? data.write(to: logURL)
+                }
+            }
+            let lastLine = output.split(separator: "\n", omittingEmptySubsequences: true).last.map(String.init)
+            DispatchQueue.main.async {
+                self.reanalyzingPath = nil
+                if exitCode != 0 {
+                    self.reanalyzeError = lastLine ?? "Re-analyze failed (exit \(exitCode))"
+                }
+                self.refresh()
+            }
+        }
+    }
 }
 
 private func statusBadge(_ state: String) -> (String, Color) {
@@ -255,6 +313,7 @@ struct SectionHeader: View {
 struct NoteDetailView: View {
     let note: FileItem
     let fallbackVault: String
+    @ObservedObject var model: MonitorModel
     let back: () -> Void
     @State private var copied = false
 
@@ -269,6 +328,16 @@ struct NoteDetailView: View {
             HStack {
                 Button { back() } label: { Label("Back", systemImage: "chevron.left") }
                 Spacer()
+                if model.reanalyzingPath == note.id.path {
+                    ProgressView().controlSize(.small)
+                    Text("Re-analyzing...").font(.caption).foregroundColor(.secondary)
+                } else {
+                    Button { model.reanalyze(note: note) } label: {
+                        Label("Re-analyze", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .disabled(model.reanalyzingPath != nil)
+                    .help("Re-summarize this note from its archived transcript")
+                }
                 Button { openInObsidian(note, fallbackVault: fallbackVault) } label: {
                     Label("Open in Obsidian", systemImage: "arrow.up.right.square")
                 }
@@ -280,6 +349,12 @@ struct NoteDetailView: View {
                 } label: {
                     Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
                 }
+            }
+            if let err = model.reanalyzeError, !err.isEmpty {
+                Text(err)
+                    .font(.caption)
+                    .foregroundColor(.red)
+                    .lineLimit(2)
             }
             Text(note.id.deletingPathExtension().lastPathComponent)
                 .font(.title3.bold())
@@ -313,6 +388,7 @@ struct MonitorView: View {
                 NoteDetailView(
                     note: model.notes.first(where: { $0.id == note.id }) ?? note,
                     fallbackVault: model.vaultName,
+                    model: model,
                     back: { selected = nil }
                 )
             } else {
@@ -391,6 +467,16 @@ struct MonitorView: View {
                             }
                             .buttonStyle(.borderless)
                             .help("Open in Obsidian")
+                            Button { model.reanalyze(note: note) } label: {
+                                if model.reanalyzingPath == note.id.path {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Image(systemName: "arrow.triangle.2.circlepath")
+                                }
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(model.reanalyzingPath != nil)
+                            .help("Re-analyze from transcript")
                             Button { NSWorkspace.shared.activateFileViewerSelecting([note.id]) } label: {
                                 Image(systemName: "magnifyingglass")
                             }
