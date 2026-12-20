@@ -33,6 +33,10 @@ for tool in clang swiftc python3 codesign launchctl; do
   fi
 done
 
+if ! command -v ffmpeg >/dev/null 2>&1; then
+  echo "WARNING: ffmpeg was not found in PATH. MLX Whisper needs it to decode .m4a and .qta audio. Install it with: brew install ffmpeg" >&2
+fi
+
 if ! command -v ollama >/dev/null 2>&1; then
   echo "WARNING: ollama was not found in PATH. Install Ollama before running summaries." >&2
 fi
