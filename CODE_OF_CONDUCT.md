@@ -18,6 +18,6 @@ We want this project to be a welcoming, respectful, and harassment-free space fo
 
 ## Enforcement
 
-This is a small personal open-source project maintained by Joshua Sievert. Maintainers may remove comments, close issues or pull requests, or block participants who violate this Code of Conduct. If you witness or experience unacceptable behavior, please report it via GitHub or contact the maintainer directly.
+This is a small personal open-source project maintained by Joshua Sievert. Maintainers may remove comments, close issues or pull requests, or block participants who violate this Code of Conduct. If you witness or experience unacceptable behavior, please report it via GitHub or contact the maintainer directly via [joshuasievert.com](https://joshuasievert.com).
 
 Adapted from the [Contributor Covenant](https://www.contributor-covenant.org/).

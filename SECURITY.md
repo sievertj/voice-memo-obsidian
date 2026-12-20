@@ -19,3 +19,5 @@ This project processes private audio recordings and personal Obsidian notes on m
 ## Reporting a Vulnerability
 
 If you discover a security issue, please open a private security advisory on GitHub or report it directly through the repository's Security tab. Do not include private recordings, vault paths, or sensitive personal data in public issue reports.
+
+If GitHub Security Advisories are not an option for you, contact the maintainer via [joshuasievert.com](https://joshuasievert.com) and we will arrange a private channel.

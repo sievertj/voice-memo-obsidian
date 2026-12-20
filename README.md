@@ -157,3 +157,7 @@ This unloads both LaunchAgents and removes the installed scripts and `.app` bund
 Contributions are welcome! This repository uses a simple two-branch flow: open pull requests against `dev`, and verified changes are promoted from `dev` to `main`. See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md) for details.
 
 Licensed under the [MIT License](LICENSE). Copyright (c) 2026 Joshua Sievert.
+
+## Author
+
+Built by [Joshua Sievert](https://joshuasievert.com). For questions, feedback, or collaboration, reach out via [joshuasievert.com](https://joshuasievert.com).

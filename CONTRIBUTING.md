@@ -2,6 +2,8 @@
 
 Thanks for stopping by! This is a personal open-source macOS automation project maintained by Joshua Sievert. Bug fixes, documentation improvements, and thoughtful enhancements are always welcome, and the process is intentionally lightweight.
 
+Have a question or an idea you want to discuss first? Open an issue or reach out via [joshuasievert.com](https://joshuasievert.com).
+
 ## Branching and Promotion Flow
 
 This repository uses a simple two-branch workflow:
