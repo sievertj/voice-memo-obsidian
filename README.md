@@ -96,7 +96,7 @@ This installs the scripts into `~/.local/bin/`, compiles and ad-hoc signs `~/App
 2. **Watch progress in the menu bar:** Click the waveform icon in your macOS menu bar to see live status (`Checking`, `Transcribing`, `Summarizing`, `Idle`), the current queue, and the live log. You can also click **Scan Now** to trigger a run immediately, or drop any `.m4a` / `.qta` / `.mp3` / `.wav` file directly into `VAULT_AUDIO_DIR`.
 3. **Preview inline:** Once finished, the new note appears at the top of **Recent Notes**. Click any note title to read the full Markdown summary right inside the popover, or hit **Copy** to copy it to your clipboard. Each summary is structured meeting documentation: an overview, detailed notes by topic (facts, numbers, dates, arguments, trade-offs), decisions with rationale, open questions and risks, and action items.
 4. **Jump straight to Obsidian:** Click **Open in Obsidian** (in the preview header or on any row) to open the note via `obsidian://`.
-5. **Re-analyze any note:** Click **Re-analyze** in the preview header (or the circular arrows icon on a row) to re-summarize an existing note from its archived transcript, for example after switching `OLLAMA_MODEL`. The note keeps its filename and transcript link, progress shows in the Live Log, and the preview reloads when it is done. From a terminal: `python3 ~/.local/bin/summarize_transcript.py --reanalyze <path/to/note.md>`.
+5. **Re-analyze any note:** Click **Re-analyze** in the preview header (or the circular arrows icon on a row) to re-summarize an existing note from its archived transcript, for example after switching `OLLAMA_MODEL`. The note keeps its filename and transcript link, live progress (for example `chunk 2/3` or `merging 3 chunks`) shows next to the spinner, in the menu bar badge and in the Live Log, and the preview reloads when it is done. From a terminal: `python3 ~/.local/bin/summarize_transcript.py --reanalyze <path/to/note.md>`.
 6. **Follow two-way wikilinks:** Inside Obsidian, the summary note's **Quelle / Source** line links directly to `[[YYYYMMDD_Title_transcript|Transcript]]` in `Archive/`, and the raw Markdown transcript links right back to `[[YYYYMMDD_Title]]`.
 
 ## Configuration
@@ -112,6 +112,7 @@ All settings live in `~/.config/voice-memo-obsidian/config.env`:
 | `OLLAMA_URL` | `http://127.0.0.1:11434/api/generate` | Local Ollama HTTP generate endpoint. |
 | `OLLAMA_NUM_CTX` | `16384` | Context window passed to Ollama. Longer transcripts are split into overlapping chunks and merged automatically, so nothing is cut off. |
 | `OLLAMA_NUM_PREDICT` | `4096` | Maximum tokens Ollama generates per summary pass. |
+| `SUMMARY_LANGUAGE` | `auto` | Language of the summary note, headings and labels: `auto` detects German or English from the transcript, `en` forces English, `de` forces German. Prompts are sent in one language only, so English recordings get English headings. |
 | `CUTOFF_DATE` | *(today on install)* | Optional `YYYYMMDD` cutoff. Recordings older than this date are skipped. |
 | `MLX_WHISPER_BIN` | *(auto-resolved)* | Explicit path to `mlx_whisper` if not in `~/.local/bin` or `PATH`. |
 | `WATCH_INTERVAL_SECONDS` | `600` | Fallback polling interval in seconds (10 minutes). `WatchPaths` already triggers instantly on new memos and dropped files, and **Scan Now** in the menu bar is always instant. |
