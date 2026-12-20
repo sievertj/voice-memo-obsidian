@@ -9,7 +9,7 @@ private let statusURL = stateDirURL.appendingPathComponent("status.json")
 private let snapshotURL = stateDirURL.appendingPathComponent("snapshot.json")
 private let processedURL = stateDirURL.appendingPathComponent("processed_voice_memos.txt")
 private let watcherServiceLabel = "com.voice-memo-obsidian.watcher"
-private let audioExts: Set<String> = ["m4a", "mp3", "wav", "ogg", "mp4", "webm", "flac"]
+private let audioExts: Set<String> = ["m4a", "qta", "mp3", "wav", "ogg", "mp4", "webm", "flac"]
 
 private func loadConfigEnv() -> [String: String] {
     guard let raw = try? String(contentsOf: configURL, encoding: .utf8) else {

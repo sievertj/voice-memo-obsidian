@@ -81,7 +81,7 @@ CUTOFF_EPOCH="${CUTOFF_EPOCH:-0}"
 write_status "checking" "Voice Memos"
 if ls "$VM_DIR" >/dev/null 2>&1; then
   if [ ! -f "$STATE" ]; then
-    find "$VM_DIR" -maxdepth 1 -type f -iname '*.m4a' -exec basename {} \; > "$STATE"
+    find "$VM_DIR" -maxdepth 1 -type f \( -iname '*.m4a' -o -iname '*.qta' \) -exec basename {} \; > "$STATE"
     seeded_count=$(wc -l < "$STATE" | tr -d ' ')
     log "First run: seeded ${seeded_count} existing Voice Memos (not imported)"
   else
@@ -112,11 +112,13 @@ if ls "$VM_DIR" >/dev/null 2>&1; then
       fi
 
       ts=$(date -r "$mtime" +%Y%m%d_%H%M%S)
+      # Keep the original container extension (lowercased): .m4a before iOS 26, .qta from iOS 26 on
+      ext=$(printf '%s' "${b##*.}" | tr '[:upper:]' '[:lower:]')
       clean=$(printf '%s' "${b%.*}" | tr -c 'A-Za-z0-9_-' '_')
-      dest="$AUDIO_DIR/${ts}_${clean}.m4a"
+      dest="$AUDIO_DIR/${ts}_${clean}.${ext}"
       i=2
       while [ -e "$dest" ]; do
-        dest="$AUDIO_DIR/${ts}_${clean}_${i}.m4a"
+        dest="$AUDIO_DIR/${ts}_${clean}_${i}.${ext}"
         i=$((i + 1))
       done
 
@@ -126,7 +128,7 @@ if ls "$VM_DIR" >/dev/null 2>&1; then
       else
         log "ERROR copying $b"
       fi
-    done < <(find "$VM_DIR" -maxdepth 1 -type f -iname '*.m4a' -print0)
+    done < <(find "$VM_DIR" -maxdepth 1 -type f \( -iname '*.m4a' -o -iname '*.qta' \) -print0)
 
     if [ -f "$SNAPSHOT_BIN" ]; then
       "$PYTHON_BIN" "$SNAPSHOT_BIN" >/dev/null 2>&1 || true
@@ -137,7 +139,7 @@ else
 fi
 
 first_audio=$(find "$AUDIO_DIR" -maxdepth 1 -type f \
-  \( -iname '*.m4a' -o -iname '*.mp3' -o -iname '*.wav' -o -iname '*.ogg' -o -iname '*.mp4' -o -iname '*.webm' -o -iname '*.flac' \) \
+  \( -iname '*.m4a' -o -iname '*.qta' -o -iname '*.mp3' -o -iname '*.wav' -o -iname '*.ogg' -o -iname '*.mp4' -o -iname '*.webm' -o -iname '*.flac' \) \
   2>/dev/null | head -n 1 || true)
 
 if [ -n "$first_audio" ]; then

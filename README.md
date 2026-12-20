@@ -20,7 +20,7 @@ Most local audio scripts either grant Full Disk Access to `/bin/bash` or Termina
 flowchart LR
     VM[Apple Voice Memos<br/>Group Container] -->|Watched by LaunchAgent| C[VoiceMemoWatcher.app<br/>Minimal C Wrapper · FDA]
     C -->|execv| W[voice-memo-watcher.sh<br/>Lock · Cutoff · Stability Check]
-    W -->|Copies new .m4a| INBOX[VAULT_AUDIO_DIR<br/>Obsidian Inbox/Audio]
+    W -->|Copies new .m4a / .qta| INBOX[VAULT_AUDIO_DIR<br/>Obsidian Inbox/Audio]
     W -->|Triggers| T[transcribe.sh<br/>MLX Whisper on Apple Silicon]
     T -->|Raw .txt + archived audio| SUM[summarize_transcript.py<br/>Local Ollama · keep_alive: 0]
     SUM -->|Summary note| NOTE[YYYYMMDD_Title.md]
@@ -43,6 +43,10 @@ flowchart LR
 - **[Homebrew](https://brew.sh/)** and **[uv](https://docs.astral.sh/uv/)** (or **[Python 3](https://www.python.org/)** with `pipx`):
   ```bash
   brew install uv
+  ```
+- **[FFmpeg](https://ffmpeg.org/)** (required: MLX Whisper does not read audio files itself, it calls `ffmpeg` to decode `.m4a`, `.qta`, `.mp3`, and other audio containers):
+  ```bash
+  brew install ffmpeg
   ```
 - **[MLX Whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper)** ([PyPI: `mlx-whisper`](https://pypi.org/project/mlx-whisper/)):
   ```bash
@@ -88,8 +92,8 @@ This installs the scripts into `~/.local/bin/`, compiles and ad-hoc signs `~/App
 
 ## How to Use It (Day-to-Day Workflow)
 
-1. **Record anywhere:** Record a voice note in Apple Voice Memos on your iPhone, Apple Watch, or Mac. iCloud syncs the `.m4a` file into your Mac's Voice Memos container automatically.
-2. **Watch progress in the menu bar:** Click the waveform icon in your macOS menu bar to see live status (`Checking`, `Transcribing`, `Summarizing`, `Idle`), the current queue, and the live log. You can also click **Scan Now** to trigger a run immediately, or drop any `.m4a` / `.mp3` / `.wav` file directly into `VAULT_AUDIO_DIR`.
+1. **Record anywhere:** Record a voice note in Apple Voice Memos on your iPhone, Apple Watch, or Mac. iCloud syncs the recording into your Mac's Voice Memos container automatically. Recordings made before iOS 26 are saved as `.m4a`; from iOS 26 on, Voice Memos saves them as QuickTime Audio `.qta` (AAC audio in a QuickTime container). The watcher imports both and keeps the original extension.
+2. **Watch progress in the menu bar:** Click the waveform icon in your macOS menu bar to see live status (`Checking`, `Transcribing`, `Summarizing`, `Idle`), the current queue, and the live log. You can also click **Scan Now** to trigger a run immediately, or drop any `.m4a` / `.qta` / `.mp3` / `.wav` file directly into `VAULT_AUDIO_DIR`.
 3. **Preview inline:** Once finished, the new note appears at the top of **Recent Notes**. Click any note title to read the full Markdown summary right inside the popover, or hit **Copy** to copy it to your clipboard.
 4. **Jump straight to Obsidian:** Click **Open in Obsidian** (in the preview header or on any row) to open the note via `obsidian://`.
 5. **Follow two-way wikilinks:** Inside Obsidian, the summary note's **Quelle / Source** line links directly to `[[YYYYMMDD_Title_transcript|Transcript]]` in `Archive/`, and the raw Markdown transcript links right back to `[[YYYYMMDD_Title]]`.
