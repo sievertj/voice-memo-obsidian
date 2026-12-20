@@ -25,10 +25,11 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
+from typing import Callable
 
 EM_DASH = chr(0x2014)
 BACKTICK = chr(96)
-SOURCE_PLACEHOLDER = "QUELLE_PLACEHOLDER"
+SOURCE_PLACEHOLDER = "SOURCE_LINK_PLACEHOLDER"
 DEFAULT_CONFIG_PATH = Path.home() / ".config" / "voice-memo-obsidian" / "config.env"
 STATE_DIR = Path.home() / ".local" / "state" / "voice-memo-watcher"
 SNAPSHOT_SCRIPT = Path.home() / ".local" / "bin" / "write_snapshot.py"
@@ -117,43 +118,68 @@ def strip_em_dashes(text: str) -> str:
     return text.replace(f" {EM_DASH} ", ", ").replace(EM_DASH, ", ")
 
 
-NOTE_TEMPLATE = f"""OUTPUT FORMAT (translate every heading and label to English if the transcript is English):
+NOTE_TEMPLATE_EN = f"""OUTPUT FORMAT:
 # {{date_de}} \u00b7 <clear descriptive title derived from the content, max 8 words>
 
-**Datum:** {{date_de}}
-**Teilnehmer:** names mentioned, each as a wikilink like [[Name]] (write "unbekannt" if none)
-**Sprache:** language of the recording
-**Quelle:** {SOURCE_PLACEHOLDER}
+**Date:** {{date_de}}
+**Participants:** names mentioned, each as a wikilink like [[Name]] (write "unknown" if none)
+**Language:** language of the recording
+**Source:** {SOURCE_PLACEHOLDER}
 
-> **Hinweis:** Automatische Transkription. List any words or names that were likely misheard.
+> **Note:** Automatic transcription. List any words or names that were likely misheard.
 
-## Zusammenfassung
+## Overview
 3 to 5 full sentences capturing the context, the purpose and the main outcome.
 
-## Themen im Detail
+## Detailed Notes by Topic
 Group the discussion into "### <Topic>" subsections, one per distinct topic, in the order discussed.
 Under each subsection write detailed bullet points that preserve specific facts, numbers,
 amounts, dates, names, arguments, options compared, trade-offs and the reasoning behind them.
 Use nested bullets for supporting detail. Put important terms in **bold**.
 
-## Entscheidungen
-Concrete decisions that were made, each with its rationale (or "Keine expliziten Entscheidungen").
+## Decisions
+Concrete decisions that were made, each with its rationale (or "No explicit decisions").
 
-## Offene Fragen & Risiken
-Unresolved questions, blockers and risks that were raised (or "Keine").
+## Open Questions & Risks
+Unresolved questions, blockers and risks that were raised (or "None").
 
 ## Action Items
-Checkboxes "- [ ] task (owner, deadline if mentioned)". Write "- [ ] Keine" if there are none.
+Checkboxes "- [ ] task (owner, deadline if mentioned)". Write "- [ ] None" if there are none.
 
-English label mapping: Datum = Date, Teilnehmer = Participants, Sprache = Language,
-Quelle = Source, Hinweis = Note, Zusammenfassung = Overview, Themen im Detail =
-Detailed Notes by Topic, Entscheidungen = Decisions, Offene Fragen & Risiken =
-Open Questions & Risks, unbekannt = unknown, Keine = None, Keine expliziten
-Entscheidungen = No explicit decisions.
 Keep the {SOURCE_PLACEHOLDER} token exactly as written."""
 
-COMMON_RULES = """RULES:
-- Write in the SAME language as the transcript (German transcript = German note with German headings, English transcript = English note with English headings).
+NOTE_TEMPLATE_DE = f"""AUSGABEFORMAT:
+# {{date_de}} \u00b7 <klarer, beschreibender Titel aus dem Inhalt, maximal 8 W\u00f6rter>
+
+**Datum:** {{date_de}}
+**Teilnehmer:** genannte Namen, jeweils als Wikilink wie [[Name]] (schreibe "unbekannt", falls keine)
+**Sprache:** Sprache der Aufnahme
+**Quelle:** {SOURCE_PLACEHOLDER}
+
+> **Hinweis:** Automatische Transkription. Liste W\u00f6rter oder Namen auf, die vermutlich falsch verstanden wurden.
+
+## Zusammenfassung
+3 bis 5 vollst\u00e4ndige S\u00e4tze zu Kontext, Zweck und wichtigstem Ergebnis.
+
+## Themen im Detail
+Gliedere das Gespr\u00e4ch in "### <Thema>"-Abschnitte, einen pro Thema, in der besprochenen Reihenfolge.
+Schreibe unter jedem Abschnitt detaillierte Stichpunkte mit konkreten Fakten, Zahlen, Betr\u00e4gen,
+Daten, Namen, Argumenten, verglichenen Optionen, Abw\u00e4gungen und den Gr\u00fcnden daf\u00fcr.
+Nutze verschachtelte Stichpunkte f\u00fcr Details. Setze wichtige Begriffe **fett**.
+
+## Entscheidungen
+Konkrete Entscheidungen, jeweils mit Begr\u00fcndung (oder "Keine expliziten Entscheidungen").
+
+## Offene Fragen & Risiken
+Ungekl\u00e4rte Fragen, Blocker und Risiken, die angesprochen wurden (oder "Keine").
+
+## Action Items
+Checkboxen "- [ ] Aufgabe (Verantwortliche Person, Frist falls genannt)". Schreibe "- [ ] Keine", falls es keine gibt.
+
+Behalte das Token {SOURCE_PLACEHOLDER} exakt so bei."""
+
+RULES_EN = """RULES:
+- Write the entire note in English (or the exact language of the transcript if it is neither English nor German). Do NOT use German headings or labels.
 - NEVER use em dashes (the long dash character). Use commas, colons, periods or a middle dot instead.
 - Output ONLY Markdown, no preamble, no closing remarks, no code fences.
 - Be thorough. This note replaces listening to the recording, so it must be usable as real meeting documentation.
@@ -161,27 +187,101 @@ COMMON_RULES = """RULES:
 - Do NOT omit concrete specifics mentioned in the transcript: numbers, prices, dates, deadlines, names, tools, places, versions, arguments and counterarguments.
 - Do NOT invent facts that are not in the transcript."""
 
+RULES_DE = """REGELN:
+- Schreibe die gesamte Notiz auf Deutsch.
+- Verwende NIEMALS Geviertstriche (den langen Gedankenstrich). Nutze stattdessen Kommas, Doppelpunkte, Punkte oder einen Mittelpunkt.
+- Gib NUR Markdown aus, ohne Einleitung, ohne Schlussbemerkung, ohne Codebl\u00f6cke.
+- Sei gr\u00fcndlich. Diese Notiz ersetzt das Anh\u00f6ren der Aufnahme und muss als echtes Besprechungsprotokoll taugen.
+- Fasse Details NICHT zu vagen Einzeilern wie "Budget besprochen" zusammen. Schreibe, was tats\u00e4chlich gesagt wurde, zum Beispiel Betrag, Datum, Optionen und warum eine bevorzugt wurde.
+- Lass KEINE konkreten Angaben aus dem Transkript weg: Zahlen, Preise, Daten, Fristen, Namen, Werkzeuge, Orte, Versionen, Argumente und Gegenargumente.
+- Erfinde KEINE Fakten, die nicht im Transkript stehen."""
 
-def build_prompt(transcript: str, date_de: str) -> str:
+GERMAN_STOPWORDS = frozenset(
+    (
+        "und der die das nicht ist ich wir ein eine auch auf mit f\u00fcr fuer aber oder dass wenn "
+        "noch schon sind haben wird werden kann k\u00f6nnen sehr hier dann also bei aus zum zur "
+        "\u00fcber ueber"
+    ).split()
+)
+ENGLISH_STOPWORDS = frozenset(
+    (
+        "the and that this with for are was were have has from they would there their about "
+        "which could should what when your just into more some been will very also here then"
+    ).split()
+)
+LANGUAGE_SAMPLE_CHARS = 15000
+LANGUAGE_NAMES = {"en": "English", "de": "Deutsch"}
+
+
+def detect_language(transcript: str) -> str:
+    """Return "de" or "en" from a zero-dependency stopword count on the transcript start."""
+    tokens = re.findall(r"[^\W\d_]+", transcript[:LANGUAGE_SAMPLE_CHARS].lower())
+    de_hits = sum(1 for tok in tokens if tok in GERMAN_STOPWORDS)
+    en_hits = sum(1 for tok in tokens if tok in ENGLISH_STOPWORDS)
+    return "de" if de_hits > en_hits and de_hits >= 3 else "en"
+
+
+def resolve_language(transcript: str, cfg: dict[str, str]) -> str:
+    """Apply SUMMARY_LANGUAGE (auto, en/english, de/german) and return "de" or "en"."""
+    setting = get_setting(cfg, "SUMMARY_LANGUAGE", "auto").strip().lower()
+    if setting in ("de", "german", "deutsch"):
+        return "de"
+    if setting in ("en", "english"):
+        return "en"
+    return detect_language(transcript)
+
+
+def note_template(lang: str, date_de: str) -> str:
+    """Return the pure single-language output template."""
+    template = NOTE_TEMPLATE_DE if lang == "de" else NOTE_TEMPLATE_EN
+    return template.format(date_de=date_de)
+
+
+def build_prompt(transcript: str, date_de: str, lang: str = "en") -> str:
     """Construct the single-pass summarization prompt for Ollama."""
+    if lang == "de":
+        return f"""Du verwandelst ein rohes automatisches Sprachtranskript in detaillierte, umsetzbare Obsidian-Besprechungsnotizen.
+
+{RULES_DE}
+
+{note_template(lang, date_de)}
+
+TRANSKRIPT:
+{transcript}
+"""
     return f"""You turn a raw automatic voice transcript into detailed, actionable Obsidian meeting notes.
 
-{COMMON_RULES}
+{RULES_EN}
 
-{NOTE_TEMPLATE.format(date_de=date_de)}
+{note_template(lang, date_de)}
 
 TRANSCRIPT:
 {transcript}
 """
 
 
-def build_chunk_prompt(chunk: str, index: int, total: int) -> str:
+def build_chunk_prompt(chunk: str, index: int, total: int, lang: str = "en") -> str:
     """Prompt that extracts every detail from one part of a long transcript."""
+    if lang == "de":
+        return f"""Du liest Teil {index} von {total} eines langen automatischen Sprachtranskripts.
+Extrahiere detaillierte Notizen NUR aus DIESEM TEIL. Ein sp\u00e4terer Schritt f\u00fchrt alle Teile zusammen.
+
+REGELN:
+- Schreibe auf Deutsch.
+- Verwende NIEMALS Geviertstriche (den langen Gedankenstrich).
+- Gib NUR Markdown-Stichpunkte unter "### <Thema>"-\u00dcberschriften aus, ohne Einleitung.
+- Bewahre JEDES Thema, jeden Fakt, jede Zahl, jeden Betrag, jedes Datum, jeden Namen, jedes Argument, jede Option, jede Abw\u00e4gung, Entscheidung, offene Frage und Aufgabe (mit verantwortlicher Person und Frist) aus diesem Teil.
+- Markiere Entscheidungen mit "ENTSCHEIDUNG:", offene Fragen oder Risiken mit "FRAGE:" und Aufgaben mit "AUFGABE:".
+- Fasse NICHT vage zusammen und erfinde NICHTS. Der Text kann mitten im Satz beginnen oder enden, weil sich die Teile leicht \u00fcberlappen.
+
+TRANSKRIPT TEIL {index}/{total}:
+{chunk}
+"""
     return f"""You are reading part {index} of {total} of a long automatic voice transcript.
 Extract detailed notes from THIS PART ONLY. Another step will merge all parts later.
 
 RULES:
-- Write in the SAME language as the transcript.
+- Write in English (or the exact language of the transcript if it is neither English nor German). Do NOT use German headings or labels.
 - NEVER use em dashes (the long dash character).
 - Output ONLY Markdown bullet points grouped under "### <Topic>" headings, no preamble.
 - Preserve EVERY topic, fact, number, amount, date, name, argument, option, trade-off, decision, open question and action item (with owner and deadline) in this part.
@@ -193,20 +293,33 @@ TRANSCRIPT PART {index}/{total}:
 """
 
 
-def build_merge_prompt(chunk_notes: list[str], date_de: str) -> str:
-    """Prompt that synthesizes per-chunk notes into the final structured note."""
-    parts = "\n\n".join(
-        f"--- NOTES FROM PART {i}/{len(chunk_notes)} ---\n{notes}" for i, notes in enumerate(chunk_notes, 1)
-    )
+def build_merge_prompt(chunk_notes: list[str], date_de: str, lang: str = "en") -> str:
+    """Prompt that merges per-chunk notes into one structured note."""
+    total = len(chunk_notes)
+    if lang == "de":
+        parts = "\n\n".join(f"--- NOTIZEN AUS TEIL {i}/{total} ---\n{notes}" for i, notes in enumerate(chunk_notes, 1))
+        return f"""Du erh\u00e4ltst detaillierte Notizen aus aufeinanderfolgenden Teilen EINER langen Sprachaufnahme.
+F\u00fchre sie zu einer detaillierten, umsetzbaren Obsidian-Besprechungsnotiz zusammen. Fasse Dopplungen
+durch \u00fcberlappende Teile zusammen, aber behalte jedes konkrete Detail: Fakten, Zahlen, Daten, Namen,
+Argumente, Optionen, Abw\u00e4gungen, Entscheidungen mit Begr\u00fcndung, offene Fragen und Aufgaben. Eintr\u00e4ge
+mit ENTSCHEIDUNG:, FRAGE: und AUFGABE: geh\u00f6ren in die passenden Abschnitte.
+
+{RULES_DE}
+
+{note_template(lang, date_de)}
+
+{parts}
+"""
+    parts = "\n\n".join(f"--- NOTES FROM PART {i}/{total} ---\n{notes}" for i, notes in enumerate(chunk_notes, 1))
     return f"""You receive detailed notes extracted from consecutive parts of ONE long voice recording.
 Merge them into one detailed, actionable Obsidian meeting note. Combine duplicates caused by
 overlapping parts, but keep every concrete detail: facts, numbers, dates, names, arguments,
 options, trade-offs, decisions with rationale, open questions and action items. Items marked
 DECISION:, QUESTION: and TODO: belong in the matching sections.
 
-{COMMON_RULES}
+{RULES_EN}
 
-{NOTE_TEMPLATE.format(date_de=date_de)}
+{note_template(lang, date_de)}
 
 {parts}
 """
@@ -286,29 +399,62 @@ def strip_fences(note: str) -> str:
     return note
 
 
-def generate_note(transcript: str, date_de: str, cfg: dict[str, str]) -> str:
-    """Run the single-pass or chunk-and-merge pipeline and return the cleaned note."""
+ProgressCallback = Callable[[str, str], None]
+
+
+def make_progress_reporter(label: str) -> ProgressCallback:
+    """Return a callback that updates status.json and prints a flushed Live Log line."""
+
+    def report(detail: str, message: str) -> None:
+        write_status("summarizing", f"{label} ({detail})")
+        print(message, flush=True)
+
+    return report
+
+
+def generate_note(
+    transcript: str,
+    date_de: str,
+    cfg: dict[str, str],
+    lang: str | None = None,
+    label: str = "transcript",
+    progress_cb: ProgressCallback | None = None,
+) -> str:
+    """Run the single-pass or chunk-and-merge pipeline and return the cleaned note.
+
+    progress_cb(detail, message) is called before every Ollama call, so both normal
+    runs and --reanalyze runs report live progress to status.json and the Live Log.
+    """
     model = get_setting(cfg, "OLLAMA_MODEL", "mistral-nemo:latest")
     ollama_url = get_setting(cfg, "OLLAMA_URL", "http://127.0.0.1:11434/api/generate")
     num_ctx = get_int_setting(cfg, "OLLAMA_NUM_CTX", DEFAULT_NUM_CTX)
     num_predict = get_int_setting(cfg, "OLLAMA_NUM_PREDICT", DEFAULT_NUM_PREDICT)
+    lang = lang or resolve_language(transcript, cfg)
+
+    def report(detail: str, message: str) -> None:
+        if progress_cb is not None:
+            progress_cb(detail, message)
+        else:
+            print(message, flush=True)
 
     budget = transcript_budget(num_ctx, num_predict)
     if len(transcript) <= budget:
-        note = call_ollama(ollama_url, model, build_prompt(transcript, date_de), num_ctx, num_predict)
+        report("1/1", f"Summarizing {label} (single pass, {len(transcript)} chars, lang={lang})...")
+        note = call_ollama(ollama_url, model, build_prompt(transcript, date_de, lang), num_ctx, num_predict)
     else:
         chunks = split_into_chunks(transcript, budget, CHUNK_OVERLAP)
-        print(f"Long transcript ({len(transcript)} chars): summarizing in {len(chunks)} parts")
+        total = len(chunks)
+        print(f"Long transcript ({len(transcript)} chars, lang={lang}): summarizing in {total} chunks", flush=True)
         chunk_notes: list[str] = []
-        for i, chunk in enumerate(chunks, 1):
-            print(f"Summarizing part {i}/{len(chunks)}")
-            part = call_ollama(ollama_url, model, build_chunk_prompt(chunk, i, len(chunks)), num_ctx, num_predict)
+        for idx, chunk in enumerate(chunks, 1):
+            report(f"chunk {idx}/{total}", f"Summarizing {label}: chunk {idx}/{total} ({len(chunk)} chars)...")
+            part = call_ollama(ollama_url, model, build_chunk_prompt(chunk, idx, total, lang), num_ctx, num_predict)
             if part:
                 chunk_notes.append(strip_em_dashes(strip_fences(part)).strip())
         if not chunk_notes:
             return ""
-        print("Merging part notes into the final summary")
-        note = call_ollama(ollama_url, model, build_merge_prompt(chunk_notes, date_de), num_ctx, num_predict)
+        report(f"merging {total} chunks", f"Summarizing {label}: merging {total} chunks into final note...")
+        note = call_ollama(ollama_url, model, build_merge_prompt(chunk_notes, date_de, lang), num_ctx, num_predict)
     return strip_em_dashes(strip_fences(note)) if note else ""
 
 
@@ -424,9 +570,10 @@ def reanalyze(note_arg: str) -> int:
 
     wrote_status = write_status("summarizing", f"{stem}.md")
     try:
-        print(f"Re-analyzing {stem} from {source}")
+        lang = resolve_language(transcript, cfg)
+        print(f"Re-analyzing {stem} from {source} (lang={lang})", flush=True)
         try:
-            note = generate_note(transcript, date_de, cfg)
+            note = generate_note(transcript, date_de, cfg, lang, f"{stem}.md", make_progress_reporter(f"{stem}.md"))
         except Exception as exc:
             print(f"ERROR: Ollama not reachable or failed ({exc}). Note left unchanged.", file=sys.stderr)
             return 1
@@ -435,7 +582,7 @@ def reanalyze(note_arg: str) -> int:
             return 1
 
         note, _title = apply_heading(note, date_de, title_from_stem(stem))
-        is_german = "**Datum:**" in note
+        is_german = lang == "de" or "**Datum:**" in note
         link_label = "Transkript" if is_german else "Transcript"
         if source.name.endswith("_transcript.md"):
             src_md = f"[[{stem}_transcript|{link_label}]]"
@@ -450,7 +597,8 @@ def reanalyze(note_arg: str) -> int:
 
         md_path = out_dir / f"{stem}.md"
         atomic_write(str(md_path), note.rstrip() + "\n")
-        print(f"Note re-analyzed: {md_path}")
+        print(f"Note re-analyzed: {md_path}", flush=True)
+        print(f"Done: {md_path}", flush=True)
     finally:
         if wrote_status:
             write_status("idle", "")
@@ -490,8 +638,10 @@ def main(argv: list[str]) -> int:
     date_de = recorded_dt.strftime("%d.%m.%Y")
     date_id = recorded_dt.strftime("%Y%m%d")
 
+    lang = resolve_language(transcript, cfg)
+    label = os.path.basename(txt_path)
     try:
-        note = generate_note(transcript, date_de, cfg)
+        note = generate_note(transcript, date_de, cfg, lang, label, make_progress_reporter(label))
     except Exception as exc:
         print(f"WARNING: Ollama not reachable or failed ({exc}). Transcript kept at {txt_path}")
         return 1
@@ -541,7 +691,7 @@ def main(argv: list[str]) -> int:
     audio_name = os.path.basename(final_audio) if final_audio else ""
 
     # Write raw transcript as Markdown in Archive/ with backlink to summary note
-    is_german = "**Datum:**" in note
+    is_german = lang == "de" or "**Datum:**" in note
     tr_stem = f"{stem}_transcript"
     tr_path = os.path.join(archive_dir, f"{tr_stem}.md")
     tr_lines = [
@@ -583,6 +733,7 @@ def main(argv: list[str]) -> int:
     atomic_write(md_path, note.rstrip() + "\n")
     print(f"Transcript: {tr_path if tr_ok else txt_path}")
     print(f"Note written: {md_path}")
+    print(f"Done: {md_path}", flush=True)
     return 0
 
 
