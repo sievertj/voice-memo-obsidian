@@ -46,6 +46,7 @@ log() {
   printf '[%s] %s\n' "$(date '+%F %T')" "$*" >> "$LOG"
 }
 
+# shellcheck disable=SC2329  # invoked indirectly via trap EXIT
 cleanup() {
   write_status "idle" "" || true
   if [ -x "$SNAPSHOT_BIN" ] || [ -f "$SNAPSHOT_BIN" ]; then
