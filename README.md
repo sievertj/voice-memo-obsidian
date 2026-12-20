@@ -1,6 +1,6 @@
 # voice-memo-obsidian
 
-Local-first macOS automation that turns Apple Voice Memos into structured, two-way linked Obsidian notes using **MLX Whisper**, **Ollama**, a least-privilege **C TCC wrapper**, and a native **SwiftUI menu bar monitor**.
+Local-first macOS automation that turns **Apple Voice Memos** into structured, two-way linked **[Obsidian](https://obsidian.md/)** notes using **[MLX Whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper)**, **[Ollama](https://ollama.com/)**, a least-privilege **C TCC wrapper**, and a native **SwiftUI menu bar monitor**.
 
 No cloud APIs. No subscriptions. Your audio, transcripts, and notes stay on your Mac.
 
@@ -31,17 +31,30 @@ flowchart LR
     UI -->|obsidian://open| OBS[Obsidian]
 ```
 
-## Prerequisites
+## Prerequisites & Required Tools
 
-- **macOS 13+** on **Apple Silicon** (M1/M2/M3/M4)
-- **Xcode Command Line Tools** (`xcode-select --install`) for `clang`, `swiftc`, and `codesign`
-- **Python 3** (macOS system `python3` or Homebrew)
-- **MLX Whisper** (`pipx install mlx-whisper` or `pip install mlx-whisper`)
-- **Ollama** running locally (`brew install ollama`) with a model pulled, for example:
+- **macOS 13+** on **Apple Silicon** (M1 / M2 / M3 / M4)
+- **Apple Voice Memos** (built into macOS and iOS, with iCloud sync enabled if you record on iPhone/Apple Watch)
+- **[Obsidian](https://obsidian.md/)** (for `obsidian://` deep links and two-way wikilink navigation)
+- **Xcode Command Line Tools** (provides `clang`, `swiftc`, and `codesign`):
   ```bash
+  xcode-select --install
+  ```
+- **[Homebrew](https://brew.sh/)** and **[uv](https://docs.astral.sh/uv/)** (or **[Python 3](https://www.python.org/)** with `pipx`):
+  ```bash
+  brew install uv
+  ```
+- **[MLX Whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper)** ([PyPI: `mlx-whisper`](https://pypi.org/project/mlx-whisper/)):
+  ```bash
+  uv tool install mlx-whisper
+  ```
+  On first transcription, MLX Whisper automatically downloads the default Apple Silicon model [`mlx-community/whisper-large-v3-turbo`](https://huggingface.co/mlx-community/whisper-large-v3-turbo) from Hugging Face.
+- **[Ollama](https://ollama.com/)** running locally with the default summarization model [`mistral-nemo`](https://ollama.com/library/mistral-nemo):
+  ```bash
+  brew install ollama
   ollama pull mistral-nemo:latest
   ```
-- **Obsidian** (optional, for `obsidian://` deep links and wikilink navigation)
+  You can swap in any other Ollama model (for example `llama3.1:8b` or `qwen2.5:14b`) at any time by changing `OLLAMA_MODEL` in `~/.config/voice-memo-obsidian/config.env`.
 
 ## Installation (3 Steps)
 
@@ -73,6 +86,14 @@ This installs the scripts into `~/.local/bin/`, compiles and ad-hoc signs `~/App
 
 `VoiceMemoMonitor.app` appears immediately as a waveform icon in your menu bar and does **not** need Full Disk Access.
 
+## How to Use It (Day-to-Day Workflow)
+
+1. **Record anywhere:** Record a voice note in Apple Voice Memos on your iPhone, Apple Watch, or Mac. iCloud syncs the `.m4a` file into your Mac's Voice Memos container automatically.
+2. **Watch progress in the menu bar:** Click the waveform icon in your macOS menu bar to see live status (`Checking`, `Transcribing`, `Summarizing`, `Idle`), the current queue, and the live log. You can also click **Scan Now** to trigger a run immediately, or drop any `.m4a` / `.mp3` / `.wav` file directly into `VAULT_AUDIO_DIR`.
+3. **Preview inline:** Once finished, the new note appears at the top of **Recent Notes**. Click any note title to read the full Markdown summary right inside the popover, or hit **Copy** to copy it to your clipboard.
+4. **Jump straight to Obsidian:** Click **Open in Obsidian** (in the preview header or on any row) to open the note via `obsidian://`.
+5. **Follow two-way wikilinks:** Inside Obsidian, the summary note's **Quelle / Source** line links directly to `[[YYYYMMDD_Title_transcript|Transcript]]` in `Archive/`, and the raw Markdown transcript links right back to `[[YYYYMMDD_Title]]`.
+
 ## Configuration
 
 All settings live in `~/.config/voice-memo-obsidian/config.env`:
@@ -82,21 +103,12 @@ All settings live in `~/.config/voice-memo-obsidian/config.env`:
 | `VAULT_AUDIO_DIR` | *(required)* | Folder inside your Obsidian vault where audio files and summary notes live. |
 | `OBSIDIAN_VAULT_NAME` | *(auto-detected)* | Vault name for `obsidian://` deep links. Auto-detected from `obsidian.json` when empty. |
 | `WHISPER_MODEL` | `mlx-community/whisper-large-v3-turbo` | Hugging Face repo ID for MLX Whisper. |
-| `OLLAMA_MODEL` | `mistral-nemo:latest` | Local Ollama model used to generate the Markdown summary. |
+| `OLLAMA_MODEL` | `mistral-nemo:latest` | Local Ollama model used to generate the Markdown summary (swap to any Ollama model). |
 | `OLLAMA_URL` | `http://127.0.0.1:11434/api/generate` | Local Ollama HTTP generate endpoint. |
 | `OLLAMA_NUM_CTX` | `8192` | Context window passed to Ollama. |
 | `CUTOFF_DATE` | *(today on install)* | Optional `YYYYMMDD` cutoff. Recordings older than this date are skipped. |
 | `MLX_WHISPER_BIN` | *(auto-resolved)* | Explicit path to `mlx_whisper` if not in `~/.local/bin` or `PATH`. |
 | `WATCH_INTERVAL_SECONDS` | `60` | LaunchAgent polling interval in seconds (in addition to `WatchPaths`). |
-
-## How Two-Way Wikilinks and `snapshot.json` Work
-
-When a recording finishes processing:
-
-1. **Summary note:** Saved to `<VAULT_AUDIO_DIR>/YYYYMMDD_Title.md` with a clean heading, metadata, key topics, decisions, action items, and a wikilink to the raw transcript: `[[YYYYMMDD_Title_transcript|Transcript]]` (or `Transkript` for German recordings).
-2. **Raw transcript note:** Saved to `<VAULT_AUDIO_DIR>/Archive/YYYYMMDD_Title_transcript.md` with the full unedited Whisper text and a backlink to `[[YYYYMMDD_Title]]`.
-3. **Archived audio:** Moved and renamed to `<VAULT_AUDIO_DIR>/Archive/YYYYMMDD_Title.m4a` without overwriting existing files.
-4. **Menu bar snapshot:** `write_snapshot.py` refreshes `~/.local/state/voice-memo-watcher/snapshot.json` with the current queue and the 10 most recent notes (including inline preview text and resolved Obsidian vault metadata). Clicking any note in the menu bar opens an inline preview with **Open in Obsidian** and **Copy** buttons.
 
 ## Repository Layout
 
@@ -116,6 +128,8 @@ When a recording finishes processing:
 │   ├── transcribe.sh                           # MLX Whisper transcription and archival
 │   ├── summarize_transcript.py                 # Local Ollama summarizer with keep_alive: 0
 │   └── write_snapshot.py                       # Atomic snapshot.json writer for the menu bar UI
+├── CONTRIBUTING.md                             # Chill 2-branch workflow (dev -> main) & DCO
+├── CODE_OF_CONDUCT.md                          # Community guidelines
 ├── SECURITY.md                                 # TCC least-privilege and local-only security model
 └── LICENSE                                     # MIT License
 ```
@@ -138,6 +152,8 @@ When a recording finishes processing:
 
 This unloads both LaunchAgents and removes the installed scripts and `.app` bundles while keeping your Obsidian notes, audio archives, config, and logs intact.
 
-## License
+## Contributing and License
 
-[MIT](LICENSE)
+Contributions are welcome! This repository uses a simple two-branch flow: open pull requests against `dev`, and verified changes are promoted from `dev` to `main`. See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md) for details.
+
+Licensed under the [MIT License](LICENSE). Copyright (c) 2026 Joshua Sievert.

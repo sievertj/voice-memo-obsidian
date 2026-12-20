@@ -1,0 +1,36 @@
+name: Promotion Guard
+
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce dev -> main promotion
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          THIS_REPO: ${{ github.repository }}
+        run: |
+          echo "PR: $HEAD_REPO:$HEAD_REF -> $BASE_REF"
+
+          if [ "$BASE_REF" != "main" ]; then
+            exit 0
+          fi
+
+          if [ "$HEAD_REPO" != "$THIS_REPO" ]; then
+            echo "Promotion PRs into 'main' must come from 'dev' in this repository, not a fork (got '$HEAD_REPO')."
+            echo "Please target 'dev' for external contributions."
+            exit 1
+          fi
+
+          if [ "$HEAD_REF" != "dev" ]; then
+            echo "Only 'dev' may be promoted into 'main' (got '$HEAD_REF'). Please target 'dev' first."
+            exit 1
+          fi
+
+          echo "Allowed: promoting dev -> main."
