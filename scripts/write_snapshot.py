@@ -18,7 +18,7 @@ from typing import Any
 DEFAULT_CONFIG_PATH = Path.home() / ".config" / "voice-memo-obsidian" / "config.env"
 OUT_PATH = Path.home() / ".local" / "state" / "voice-memo-watcher" / "snapshot.json"
 OBSIDIAN_JSON_PATH = Path.home() / "Library" / "Application Support" / "obsidian" / "obsidian.json"
-AUDIO_EXTS = {".m4a", ".mp3", ".wav", ".ogg", ".mp4", ".webm", ".flac"}
+AUDIO_EXTS = {".m4a", ".qta", ".mp3", ".wav", ".ogg", ".mp4", ".webm", ".flac"}
 MAX_NOTES = 10
 MAX_CONTENT_BYTES = 65536
 

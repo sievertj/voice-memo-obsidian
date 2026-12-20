@@ -3,7 +3,7 @@
 # After a successful summary, note, transcript, and audio share one YYYYMMDD_Title stem.
 # Usage:
 #   transcribe.sh            (process all audio files in VAULT_AUDIO_DIR)
-#   transcribe.sh file.m4a   (process specific file paths)
+#   transcribe.sh file.m4a file.qta   (process specific file paths)
 # Env: SKIP_SUMMARY=1, OLLAMA_MODEL, WHISPER_MODEL, VOICE_MEMO_CONFIG
 set -euo pipefail
 
@@ -82,7 +82,7 @@ else
   while IFS= read -r -d '' f; do
     files+=("$f")
   done < <(find "$AUDIO_DIR" -maxdepth 1 -type f \
-    \( -iname '*.m4a' -o -iname '*.mp3' -o -iname '*.wav' -o -iname '*.ogg' -o -iname '*.mp4' -o -iname '*.webm' -o -iname '*.flac' \) \
+    \( -iname '*.m4a' -o -iname '*.qta' -o -iname '*.mp3' -o -iname '*.wav' -o -iname '*.ogg' -o -iname '*.mp4' -o -iname '*.webm' -o -iname '*.flac' \) \
     -print0)
 fi
 
