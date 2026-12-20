@@ -19,11 +19,11 @@ jobs:
 
       - name: Check Bash syntax (bash -n)
         run: |
-          bash -n install.sh uninstall.sh scripts/voice-memo-watcher.sh scripts/transcribe.sh
+          bash -n install.sh uninstall.sh scripts/voice-memo-watcher.sh scripts/transcribe.sh scripts/version.sh
 
       - name: Run ShellCheck on all shell scripts
         run: |
-          shellcheck install.sh uninstall.sh scripts/voice-memo-watcher.sh scripts/transcribe.sh
+          shellcheck install.sh uninstall.sh scripts/voice-memo-watcher.sh scripts/transcribe.sh scripts/version.sh
 
       - name: Check Python syntax (py_compile)
         run: |

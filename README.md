@@ -112,7 +112,7 @@ All settings live in `~/.config/voice-memo-obsidian/config.env`:
 | `OLLAMA_NUM_CTX` | `8192` | Context window passed to Ollama. |
 | `CUTOFF_DATE` | *(today on install)* | Optional `YYYYMMDD` cutoff. Recordings older than this date are skipped. |
 | `MLX_WHISPER_BIN` | *(auto-resolved)* | Explicit path to `mlx_whisper` if not in `~/.local/bin` or `PATH`. |
-| `WATCH_INTERVAL_SECONDS` | `60` | LaunchAgent polling interval in seconds (in addition to `WatchPaths`). |
+| `WATCH_INTERVAL_SECONDS` | `600` | Fallback polling interval in seconds (10 minutes). `WatchPaths` already triggers instantly on new memos and dropped files, and **Scan Now** in the menu bar is always instant. |
 
 ## Repository Layout
 
@@ -131,7 +131,8 @@ All settings live in `~/.config/voice-memo-obsidian/config.env`:
 │   ├── voice-memo-watcher.sh                   # Voice Memos scanner, lock, and cutoff guard
 │   ├── transcribe.sh                           # MLX Whisper transcription and archival
 │   ├── summarize_transcript.py                 # Local Ollama summarizer with keep_alive: 0
-│   └── write_snapshot.py                       # Atomic snapshot.json writer for the menu bar UI
+│   ├── write_snapshot.py                       # Atomic snapshot.json writer for the menu bar UI
+│   └── version.sh                              # Next release version from git tags and commit markers
 ├── CONTRIBUTING.md                             # Chill 2-branch workflow (dev -> main) & DCO
 ├── CODE_OF_CONDUCT.md                          # Community guidelines
 ├── SECURITY.md                                 # TCC least-privilege and local-only security model

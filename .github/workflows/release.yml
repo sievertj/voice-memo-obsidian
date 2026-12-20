@@ -1,0 +1,71 @@
+name: Release
+
+# Every push to main (a merged dev -> main promotion) becomes a release: the
+# version is computed from the highest version_X.Y.Z tag and the commit
+# markers since it (scripts/version.sh), then the commit is tagged and
+# published as a GitHub Release with generated notes.
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: tag and publish
+    runs-on: ubuntu-latest
+    # contents:write so the job can create the tag and the GitHub release,
+    # pull-requests:read so generated notes can list the merged pull requests.
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      # fetch-depth: 0 because the version scan reads every commit message
+      # since the last release tag. A shallow checkout would miss markers.
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Check Bash syntax (bash -n)
+        run: |
+          bash -n install.sh uninstall.sh scripts/voice-memo-watcher.sh scripts/transcribe.sh scripts/version.sh
+
+      - name: Compute release version
+        id: version
+        run: bash scripts/version.sh --strict
+
+      # A re-run on an already released commit computes that commit's own
+      # version, whose tag exists. The remaining steps are skipped then.
+      - name: Check for an existing release
+        id: existing
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "Tag ${TAG} exists. Nothing to release."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create release
+        if: steps.existing.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          gh release create "$TAG" \
+            --target "$TARGET_SHA" \
+            --title "Voice Memo to Obsidian $VERSION" \
+            --generate-notes
+          echo "Created release $TAG for $TARGET_SHA"
