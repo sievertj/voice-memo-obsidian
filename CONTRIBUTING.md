@@ -11,6 +11,15 @@ This repository uses a simple two-branch workflow:
 - **`dev`**: active integration branch. All feature, bugfix, and documentation pull requests should target `dev`.
 - **`main`**: stable branch. Once changes are verified on `dev`, the maintainer promotes `dev` into `main` via a promotion pull request (enforced by `.github/workflows/promotion-guard.yml`).
 
+### Automatic Releases
+
+Every merge into `main` is released automatically by `.github/workflows/release.yml`: it computes the next version with `scripts/version.sh`, tags the commit as `version_X.Y.Z`, and publishes a GitHub Release with generated notes. No secrets are needed beyond the built-in `GITHUB_TOKEN`.
+
+- By default each release is a **patch** bump (`1.0.1` to `1.0.2`).
+- Put `[minor]` or `[major]` in any commit message or promotion PR title since the last release to raise the bump. The highest marker wins.
+- `[!major]`, `[!minor]` or `[!patch]` force a level; the newest override wins.
+- Before the first tag exists, the previous version counts as `1.0.0`.
+
 ## Ways to Contribute
 
 - **Bug fixes** in the shell scripts, Python summarizer/snapshotter, C wrapper, or SwiftUI menu bar app.
