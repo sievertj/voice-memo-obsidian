@@ -1,0 +1,30 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Local configuration and runtime state
+.env
+config.env
+cutoff.env
+status.json
+snapshot.json
+processed_voice_memos.txt
+*.log
+
+# Build artifacts
+*.app/
+*.o
+*.dSYM/
+build/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Editors
+.vscode/
+.idea/
+*.swp

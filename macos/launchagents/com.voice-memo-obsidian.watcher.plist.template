@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>__HOME__</string>
+    <key>LANG</key>
+    <string>en_US.UTF-8</string>
+    <key>PATH</key>
+    <string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>Label</key>
+  <string>com.voice-memo-obsidian.watcher</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/Applications/VoiceMemoWatcher.app/Contents/MacOS/VoiceMemoWatcher</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/.local/state/voice-memo-watcher/launchd.err.log</string>
+  <key>StandardOutPath</key>
+  <string>__HOME__/.local/state/voice-memo-watcher/launchd.out.log</string>
+  <key>StartInterval</key>
+  <integer>__WATCH_INTERVAL_SECONDS__</integer>
+  <key>WatchPaths</key>
+  <array>
+    <string>__VAULT_AUDIO_DIR__</string>
+    <string>__HOME__/Library/Group Containers/group.com.apple.VoiceMemos.shared/Recordings</string>
+  </array>
+</dict>
+</plist>

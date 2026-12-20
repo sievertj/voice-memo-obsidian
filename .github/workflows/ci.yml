@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Bash syntax (bash -n)
+        run: |
+          bash -n install.sh uninstall.sh scripts/voice-memo-watcher.sh scripts/transcribe.sh
+
+      - name: Run ShellCheck on all shell scripts
+        run: |
+          shellcheck install.sh uninstall.sh scripts/voice-memo-watcher.sh scripts/transcribe.sh
+
+      - name: Check Python syntax (py_compile)
+        run: |
+          python3 -m py_compile scripts/summarize_transcript.py scripts/write_snapshot.py
+
+      - name: Check C syntax and strict warnings
+        run: |
+          gcc -fsyntax-only -std=c11 -Wall -Wextra -Werror macos/VoiceMemoWatcher.c
+
+      - name: Audit for hardcoded personal paths and em dashes
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          root = pathlib.Path(".")
+          em_dash = chr(0x2014)
+          personal_path_re = re.compile(r"/Users/[A-Za-z0-9._-]+")
+          failures = []
+
+          for path in sorted(root.rglob("*")):
+              if ".git" in path.parts or not path.is_file():
+                  continue
+              text = path.read_text(encoding="utf-8", errors="replace")
+              if em_dash in text:
+                  failures.append(f"Em dash (U+2014) found in {path}")
+              if personal_path_re.search(text):
+                  failures.append(f"Hardcoded /Users/<name> path found in {path}")
+
+          if failures:
+              for msg in failures:
+                  print("ERROR:", msg)
+              sys.exit(1)
+          print("Hygiene audit passed: zero em dashes and zero hardcoded personal paths.")
+          PY

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.voice-memo-obsidian.monitor</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/Applications/VoiceMemoMonitor.app/Contents/MacOS/VoiceMemoMonitor</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>Crashed</key>
+    <true/>
+  </dict>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>StandardOutPath</key>
+  <string>__HOME__/.local/state/voice-memo-watcher/monitor.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/.local/state/voice-memo-watcher/monitor.err.log</string>
+</dict>
+</plist>
