@@ -734,6 +734,7 @@ def main(argv: list[str]) -> int:
     print(f"Transcript: {tr_path if tr_ok else txt_path}")
     print(f"Note written: {md_path}")
     print(f"Done: {md_path}", flush=True)
+    refresh_snapshot()
     return 0
 
 

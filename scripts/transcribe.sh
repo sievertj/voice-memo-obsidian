@@ -29,19 +29,25 @@ STATE_DIR="$HOME/.local/state/voice-memo-watcher"
 MODEL="${WHISPER_MODEL:-mlx-community/whisper-large-v3-turbo}"
 SUMMARIZER="$HOME/.local/bin/summarize_transcript.py"
 SNAPSHOT_BIN="$HOME/.local/bin/write_snapshot.py"
+PAUSE_BIN="$HOME/.local/bin/pause_control.py"
 PYTHON_BIN="${PYTHON_BIN:-/usr/bin/python3}"
 [ -x "$PYTHON_BIN" ] || PYTHON_BIN="$(command -v python3)"
 
-WHISPER="${MLX_WHISPER_BIN:-$HOME/.local/bin/mlx_whisper}"
-if [ ! -x "$WHISPER" ]; then
-  WHISPER="$(command -v mlx_whisper || true)"
-fi
-if [ -z "$WHISPER" ] || [ ! -x "$WHISPER" ]; then
-  echo "ERROR: mlx_whisper not found. Install mlx-whisper or set MLX_WHISPER_BIN in $CONFIG_FILE." >&2
-  exit 1
-fi
-
 mkdir -p "$ARCHIVE_DIR" "$STATE_DIR"
+
+refresh_snapshot() {
+  if [ -f "$SNAPSHOT_BIN" ]; then
+    "$PYTHON_BIN" "$SNAPSHOT_BIN" >/dev/null 2>&1 || true
+  fi
+}
+
+pause_is_active() {
+  if [ -f "$PAUSE_BIN" ]; then
+    "$PYTHON_BIN" "$PAUSE_BIN" check >/dev/null 2>&1
+    return $?
+  fi
+  return 1
+}
 
 write_status() {
   local state="$1"
@@ -53,6 +59,22 @@ write_status() {
     "$state" "$escaped" "$(date '+%F %T')" > "$tmp"
   mv -f "$tmp" "$STATE_DIR/status.json"
 }
+
+if pause_is_active; then
+  echo "Paused: leaving queued audio until processing resumes."
+  write_status "paused" "Paused"
+  refresh_snapshot
+  exit 0
+fi
+
+WHISPER="${MLX_WHISPER_BIN:-$HOME/.local/bin/mlx_whisper}"
+if [ ! -x "$WHISPER" ]; then
+  WHISPER="$(command -v mlx_whisper || true)"
+fi
+if [ -z "$WHISPER" ] || [ ! -x "$WHISPER" ]; then
+  echo "ERROR: mlx_whisper not found. Install mlx-whisper or set MLX_WHISPER_BIN in $CONFIG_FILE." >&2
+  exit 1
+fi
 
 unique_path() {
   local dir="$1"
@@ -91,15 +113,26 @@ if [ "${#files[@]}" -eq 0 ]; then
   exit 0
 fi
 
+if pause_is_active; then
+  echo "Paused: leaving ${#files[@]} audio file(s) queued until processing resumes."
+  write_status "paused" "Paused"
+  refresh_snapshot
+  exit 0
+fi
+
 for f in "${files[@]}"; do
+  if pause_is_active; then
+    echo "Paused: remaining audio stays queued until processing resumes."
+    write_status "paused" "Paused"
+    refresh_snapshot
+    exit 0
+  fi
   base="$(basename "$f")"
   name="${base%.*}"
   ext=".${base##*.}"
   printf '[%s] Transcribing: %s\n' "$(date '+%F %T')" "$base"
 
-  if [ -f "$SNAPSHOT_BIN" ]; then
-    "$PYTHON_BIN" "$SNAPSHOT_BIN" >/dev/null 2>&1 || true
-  fi
+  refresh_snapshot
   write_status "transcribing" "$base"
 
   if "$WHISPER" "$f" --model "$MODEL" --output-format txt --output-dir "$ARCHIVE_DIR" --condition-on-previous-text False; then
@@ -113,6 +146,7 @@ for f in "${files[@]}"; do
         echo "WARNING: Summary failed (is Ollama running?). Transcript kept at $txt, audio at $archived"
       fi
     fi
+    refresh_snapshot
   else
     echo "ERROR: Whisper failed for $base, moving to Archive/Failed" >&2
     mkdir -p "$FAILED_DIR"
@@ -120,8 +154,6 @@ for f in "${files[@]}"; do
   fi
 done
 
-if [ -f "$SNAPSHOT_BIN" ]; then
-  "$PYTHON_BIN" "$SNAPSHOT_BIN" >/dev/null 2>&1 || true
-fi
+refresh_snapshot
 
 exit 0

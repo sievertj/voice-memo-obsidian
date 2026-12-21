@@ -27,7 +27,11 @@ jobs:
 
       - name: Check Python syntax (py_compile)
         run: |
-          python3 -m py_compile scripts/summarize_transcript.py scripts/write_snapshot.py
+          python3 -m py_compile scripts/summarize_transcript.py scripts/write_snapshot.py scripts/pause_control.py tests/test_snapshot_and_pause.py
+
+      - name: Run snapshot and pause tests
+        run: |
+          python3 tests/test_snapshot_and_pause.py
 
       - name: Check C syntax and strict warnings
         run: |

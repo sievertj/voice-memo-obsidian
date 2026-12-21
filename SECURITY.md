@@ -8,7 +8,7 @@ This project processes private audio recordings and personal Obsidian notes on m
    Apple Voice Memos stores recordings inside a protected container (`~/Library/Group Containers/group.com.apple.VoiceMemos.shared/Recordings`). Instead of granting Full Disk Access to `/bin/bash`, Terminal, or a GUI app, only the minimal compiled C wrapper `VoiceMemoWatcher.app` receives Full Disk Access. It executes only `$HOME/.local/bin/voice-memo-watcher.sh` via `execv`, stays alive as the TCC responsible parent, and accepts no arguments.
 
 2. **Unprivileged menu bar app (`snapshot.json` boundary):**
-   `VoiceMemoMonitor.app` requires zero macOS privacy permissions. It never touches the Voice Memos container and does not need iCloud Drive or Documents access to render recent notes. Instead, the background pipeline writes an atomic JSON snapshot to `~/.local/state/voice-memo-watcher/snapshot.json`, and the menu bar UI reads only that local state directory.
+   `VoiceMemoMonitor.app` requires zero macOS privacy permissions. It never touches the Voice Memos container and does not need iCloud Drive or Documents access to render recent notes. Instead, the background pipeline writes an atomic JSON snapshot to `~/.local/state/voice-memo-watcher/snapshot.json`, and the menu bar UI reads only that local state directory. Pause and snooze state is stored beside it in `pause.json`.
 
 3. **100% local processing:**
    Transcription (`mlx-whisper`) and summarization (Ollama on `127.0.0.1`) run strictly on your Mac. No audio, transcripts, or notes are sent to external APIs.
