@@ -34,17 +34,17 @@ Before opening a pull request, run the same checks that CI runs:
 
 ```bash
 # Bash syntax and ShellCheck
-bash -n install.sh uninstall.sh scripts/voice-memo-watcher.sh scripts/transcribe.sh
-shellcheck install.sh uninstall.sh scripts/voice-memo-watcher.sh scripts/transcribe.sh
+bash -n install.sh uninstall.sh scripts/voice-memo-watcher.sh scripts/transcribe.sh scripts/version.sh
+shellcheck install.sh uninstall.sh scripts/voice-memo-watcher.sh scripts/transcribe.sh scripts/version.sh
 
 # Python syntax
-python3 -m py_compile scripts/summarize_transcript.py scripts/write_snapshot.py
+python3 -m py_compile scripts/summarize_transcript.py scripts/write_snapshot.py scripts/pause_control.py
 
 # C wrapper strict compile check
 clang -fsyntax-only -std=c11 -Wall -Wextra -Werror macos/VoiceMemoWatcher.c
 
 # SwiftUI menu bar app check (on macOS)
-swiftc -typecheck macos/VoiceMemoMonitor.swift
+swiftc -typecheck -target "$(uname -m)-apple-macos14.0" macos/VoiceMemoMonitor.swift
 ```
 
 ## Pull Request Guidelines

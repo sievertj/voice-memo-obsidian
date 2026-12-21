@@ -7,6 +7,7 @@ private let stateDirURL = homeURL.appendingPathComponent(".local/state/voice-mem
 private let logURL = stateDirURL.appendingPathComponent("watcher.log")
 private let statusURL = stateDirURL.appendingPathComponent("status.json")
 private let snapshotURL = stateDirURL.appendingPathComponent("snapshot.json")
+private let pauseURL = stateDirURL.appendingPathComponent("pause.json")
 private let processedURL = stateDirURL.appendingPathComponent("processed_voice_memos.txt")
 private let watcherServiceLabel = "com.voice-memo-obsidian.watcher"
 private let audioExts: Set<String> = ["m4a", "qta", "mp3", "wav", "ogg", "mp4", "webm", "flac"]
@@ -52,6 +53,7 @@ struct FileItem: Identifiable {
     var content: String? = nil
     var relativePath: String? = nil
     var vault: String? = nil
+    var isToday: Bool = false
 }
 
 struct LogLine: Identifiable {
@@ -83,11 +85,131 @@ private func openInObsidian(_ item: FileItem, fallbackVault: String) {
     }
 }
 
+private func jsonDictionary(_ raw: Any?) -> [String: Any]? {
+    if let typed = raw as? [String: Any] {
+        return typed
+    }
+    if let dict = raw as? NSDictionary {
+        var result: [String: Any] = [:]
+        for (key, value) in dict {
+            if let name = key as? String {
+                result[name] = value
+            }
+        }
+        return result
+    }
+    return nil
+}
+
+private func jsonDictionaries(_ raw: Any?) -> [[String: Any]] {
+    if let typed = raw as? [[String: Any]], !typed.isEmpty {
+        return typed
+    }
+    let array: [Any]
+    if let typed = raw as? [Any] {
+        array = typed
+    } else if let nsArray = raw as? NSArray {
+        array = nsArray.map { $0 }
+    } else {
+        return []
+    }
+    return array.compactMap { jsonDictionary($0) }
+}
+
+private func jsonNumber(_ raw: Any?) -> NSNumber? {
+    if let number = raw as? NSNumber { return number }
+    if let value = raw as? Int { return NSNumber(value: value) }
+    if let value = raw as? Double { return NSNumber(value: value) }
+    if let value = raw as? String, let parsed = Double(value) { return NSNumber(value: parsed) }
+    return nil
+}
+
+private func todayStamp(_ date: Date = Date()) -> String {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "yyyyMMdd"
+    return formatter.string(from: date)
+}
+
+private func noteIsFromToday(_ item: FileItem) -> Bool {
+    if item.isToday { return true }
+    if Calendar.current.isDateInToday(item.date) { return true }
+    return item.name.hasPrefix(todayStamp())
+}
+
+private struct PauseState {
+    var paused = false
+    var pausedUntil: Date? = nil
+    var mode: String? = nil
+
+    var summary: String {
+        guard paused else { return "" }
+        if let until = pausedUntil {
+            return "Paused until \(dateFmt.string(from: until))"
+        }
+        return "Paused until resumed"
+    }
+}
+
+private func loadPauseState() -> PauseState {
+    guard let data = try? Data(contentsOf: pauseURL),
+          let object = try? JSONSerialization.jsonObject(with: data),
+          let json = jsonDictionary(object) else {
+        return PauseState()
+    }
+    let paused: Bool
+    if let flag = json["paused"] as? Bool {
+        paused = flag
+    } else if let number = jsonNumber(json["paused"]) {
+        paused = number.boolValue
+    } else {
+        paused = false
+    }
+    var until: Date? = nil
+    if let epoch = jsonNumber(json["paused_until"])?.doubleValue, epoch > 0 {
+        until = Date(timeIntervalSince1970: epoch)
+    }
+    if paused, let until = until, until <= Date() {
+        writePauseState(paused: false, until: nil)
+        return PauseState()
+    }
+    if !paused {
+        return PauseState()
+    }
+    return PauseState(
+        paused: true,
+        pausedUntil: until,
+        mode: (json["mode"] as? String) ?? (until == nil ? "until_resumed" : "timed")
+    )
+}
+
+private func writePauseState(paused: Bool, until: Date?) {
+    try? FileManager.default.createDirectory(at: stateDirURL, withIntermediateDirectories: true)
+    let payload: [String: Any] = [
+        "paused": paused,
+        "paused_until": paused ? (until.map { Int($0.timeIntervalSince1970) } ?? NSNull()) : NSNull(),
+        "paused_at": paused ? Int(Date().timeIntervalSince1970) : NSNull(),
+        "mode": paused ? (until == nil ? "until_resumed" : "timed") : NSNull(),
+    ]
+    guard JSONSerialization.isValidJSONObject(payload),
+          let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted]) else {
+        return
+    }
+    try? data.write(to: pauseURL, options: .atomic)
+}
+
+private func tomorrowMorningDate() -> Date {
+    let calendar = Calendar.current
+    let tomorrow = calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date().addingTimeInterval(86400)
+    return calendar.date(bySettingHour: 8, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+}
+
 final class MonitorModel: ObservableObject {
     @Published var state = "idle"
     @Published var file = ""
     @Published var queue: [FileItem] = []
     @Published var notes: [FileItem] = []
+    @Published var todayNotes: [FileItem] = []
     @Published var logLines: [LogLine] = []
     @Published var indexed = 0
     @Published var refreshed = Date()
@@ -95,13 +217,24 @@ final class MonitorModel: ObservableObject {
     @Published var vaultName: String = configuredVaultName
     @Published var reanalyzingPath: String? = nil
     @Published var reanalyzeError: String? = nil
+    @Published var paused = false
+    @Published var pausedUntil: Date? = nil
+    @Published var pauseSummary = ""
 
-    var busy: Bool { state != "idle" }
+    var busy: Bool { state != "idle" && state != "paused" }
 
     func refresh() {
         var st = "idle"
         var currentFile = ""
         var running = false
+        let pause = loadPauseState()
+        if pause.paused == false && paused {
+            // A timed pause just expired. Kick the watcher so waiting memos are imported.
+            scanNow()
+        }
+        paused = pause.paused
+        pausedUntil = pause.pausedUntil
+        pauseSummary = pause.summary
 
         if let pidStr = try? String(contentsOfFile: "/tmp/voice-memo-watcher.lock/pid", encoding: .utf8),
            let pid = Int32(pidStr.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -109,7 +242,8 @@ final class MonitorModel: ObservableObject {
             running = true
         }
         if let data = try? Data(contentsOf: statusURL),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+           let object = try? JSONSerialization.jsonObject(with: data),
+           let json = jsonDictionary(object) {
             st = (json["state"] as? String) ?? "idle"
             currentFile = (json["file"] as? String) ?? ""
         }
@@ -118,19 +252,25 @@ final class MonitorModel: ObservableObject {
         if reanalyzingPath != nil {
             running = true
         }
-        if !running && st != "idle" {
-            st = "idle"
-            currentFile = ""
-        }
-        if running && st == "idle" {
-            st = "running"
+        if pause.paused && reanalyzingPath == nil && !running {
+            st = "paused"
+            currentFile = pause.summary
+        } else {
+            if !running && st != "idle" && st != "paused" {
+                st = "idle"
+                currentFile = ""
+            }
+            if running && (st == "idle" || st == "paused") {
+                st = "running"
+            }
         }
         state = st
-        file = st == "idle" ? "" : currentFile
+        file = (st == "idle") ? "" : currentFile
 
         var snapLoaded = false
         if let data = try? Data(contentsOf: snapshotURL),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+           let object = try? JSONSerialization.jsonObject(with: data),
+           let json = jsonDictionary(object) {
             if let dirPath = json["audio_dir"] as? String, !dirPath.isEmpty {
                 audioDirURL = URL(fileURLWithPath: dirPath)
             }
@@ -138,22 +278,27 @@ final class MonitorModel: ObservableObject {
                 vaultName = snapVault
             }
             func parseItems(_ raw: Any?) -> [FileItem] {
-                ((raw as? [[String: Any]]) ?? []).compactMap { entry in
+                jsonDictionaries(raw).compactMap { entry in
                     guard let path = entry["path"] as? String else { return nil }
                     let url = URL(fileURLWithPath: path)
-                    return FileItem(
+                    let name = (entry["name"] as? String) ?? url.lastPathComponent
+                    let item = FileItem(
                         id: url,
-                        name: (entry["name"] as? String) ?? url.lastPathComponent,
-                        size: (entry["size"] as? NSNumber)?.int64Value ?? 0,
-                        date: Date(timeIntervalSince1970: (entry["mtime"] as? NSNumber)?.doubleValue ?? 0),
+                        name: name,
+                        size: jsonNumber(entry["size"])?.int64Value ?? 0,
+                        date: Date(timeIntervalSince1970: jsonNumber(entry["mtime"])?.doubleValue ?? 0),
                         content: entry["content"] as? String,
                         relativePath: entry["relativePath"] as? String,
-                        vault: entry["vault"] as? String
+                        vault: entry["vault"] as? String,
+                        isToday: (entry["today"] as? Bool) ?? false
                     )
+                    return item
                 }
             }
             queue = parseItems(json["queue"])
             notes = parseItems(json["notes"])
+            let snapToday = parseItems(json["today_notes"])
+            todayNotes = snapToday.isEmpty ? notes.filter(noteIsFromToday) : snapToday
             snapLoaded = true
         }
 
@@ -177,13 +322,21 @@ final class MonitorModel: ObservableObject {
                 .filter { audioExts.contains($0.pathExtension.lowercased()) }
                 .map(makeItem)
                 .sorted { $0.date < $1.date }
-            notes = Array(
-                items
-                    .filter { $0.pathExtension.lowercased() == "md" }
-                    .map(makeItem)
-                    .sorted { $0.date > $1.date }
-                    .prefix(10)
-            )
+            let allNotes = items
+                .filter { $0.pathExtension.lowercased() == "md" }
+                .map(makeItem)
+                .sorted { $0.date > $1.date }
+            todayNotes = allNotes.filter(noteIsFromToday)
+            var merged: [FileItem] = []
+            var seen = Set<URL>()
+            for note in todayNotes + Array(allNotes.prefix(10)) {
+                if seen.insert(note.id).inserted {
+                    merged.append(note)
+                }
+            }
+            notes = merged
+        } else if todayNotes.isEmpty {
+            todayNotes = notes.filter(noteIsFromToday)
         }
 
         if let handle = try? FileHandle(forReadingFrom: logURL) {
@@ -209,6 +362,27 @@ final class MonitorModel: ObservableObject {
             try? proc.run()
             proc.waitUntilExit()
         }
+    }
+
+    func pauseUntilResumed() {
+        writePauseState(paused: true, until: nil)
+        refresh()
+    }
+
+    func pause(for seconds: TimeInterval) {
+        writePauseState(paused: true, until: Date().addingTimeInterval(seconds))
+        refresh()
+    }
+
+    func pauseUntilTomorrowMorning() {
+        writePauseState(paused: true, until: tomorrowMorningDate())
+        refresh()
+    }
+
+    func resumeProcessing() {
+        writePauseState(paused: false, until: nil)
+        refresh()
+        scanNow()
     }
 
     func reanalyze(note: FileItem) {
@@ -266,6 +440,7 @@ private func statusBadge(_ state: String) -> (String, Color) {
     case "summarizing": return ("Summarizing", .blue)
     case "checking": return ("Checking", .purple)
     case "running": return ("Running", .yellow)
+    case "paused": return ("Paused", .gray)
     default: return ("Idle", .green)
     }
 }
@@ -393,15 +568,17 @@ struct MonitorView: View {
             }
         }
         .padding(14)
-        .frame(width: 460, height: 560)
+        .frame(minWidth: 460, minHeight: 620)
     }
 
     var mainView: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Voice Memo Watcher").font(.title3.bold())
+                Text("Voice Memo Monitor").font(.title3.bold())
                 Spacer()
                 Button { model.scanNow() } label: { Label("Scan Now", systemImage: "arrow.clockwise") }
+                    .disabled(model.paused)
+                    .help(model.paused ? "Resume processing before scanning" : "Import and transcribe waiting memos now")
                 Button { NSWorkspace.shared.open(model.audioDirURL) } label: { Label("Open Folder", systemImage: "folder") }
             }
             HStack(spacing: 6) {
@@ -416,6 +593,7 @@ struct MonitorView: View {
                 }
                 Spacer()
             }
+            pauseControls
             Divider()
             SectionHeader(title: "In Queue", count: model.queue.count)
             if model.queue.isEmpty {
@@ -438,55 +616,11 @@ struct MonitorView: View {
                 .frame(maxHeight: 80)
             }
             Divider()
-            SectionHeader(title: "Recent Notes", count: nil)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(model.notes) { note in
-                        HStack {
-                            Button { selected = note } label: {
-                                HStack {
-                                    Image(systemName: "doc.text")
-                                    Text(note.id.deletingPathExtension().lastPathComponent)
-                                        .font(.caption)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .help("Preview note")
-                            Spacer()
-                            Text(dateFmt.string(from: note.date))
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                            Button { openInObsidian(note, fallbackVault: model.vaultName) } label: {
-                                Image(systemName: "arrow.up.right.square")
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Open in Obsidian")
-                            Button { model.reanalyze(note: note) } label: {
-                                if model.reanalyzingPath == note.id.path {
-                                    ProgressView().controlSize(.mini)
-                                } else {
-                                    Image(systemName: "arrow.triangle.2.circlepath")
-                                }
-                            }
-                            .buttonStyle(.borderless)
-                            .disabled(model.reanalyzingPath != nil)
-                            .help("Re-analyze from transcript")
-                            Button { NSWorkspace.shared.activateFileViewerSelecting([note.id]) } label: {
-                                Image(systemName: "magnifyingglass")
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Show in Finder")
-                        }
-                    }
-                    if model.notes.isEmpty {
-                        Text("No notes yet").font(.caption).foregroundColor(.secondary)
-                    }
-                }
-            }
-            .frame(maxHeight: 150)
+            SectionHeader(title: "Today", count: model.todayNotes.count)
+            noteList(model.todayNotes, emptyText: "No notes from today yet")
+            Divider()
+            SectionHeader(title: "Recent Notes", count: model.notes.count)
+            noteList(model.notes, emptyText: "No notes yet")
             Divider()
             HStack {
                 Text("Live Log").font(.headline)
@@ -524,64 +658,276 @@ struct MonitorView: View {
             }
         }
     }
+
+    var pauseControls: some View {
+        HStack(spacing: 8) {
+            if model.paused {
+                Image(systemName: "pause.circle.fill").foregroundColor(.gray)
+                Text(model.pauseSummary.isEmpty ? "Paused" : model.pauseSummary)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                Button("Resume") { model.resumeProcessing() }
+            } else {
+                Menu {
+                    Button("Pause until resumed") { model.pauseUntilResumed() }
+                    Divider()
+                    Button("Pause 15 minutes") { model.pause(for: 15 * 60) }
+                    Button("Pause 30 minutes") { model.pause(for: 30 * 60) }
+                    Button("Pause 1 hour") { model.pause(for: 60 * 60) }
+                    Button("Pause 2 hours") { model.pause(for: 2 * 60 * 60) }
+                    Button("Pause until tomorrow morning") { model.pauseUntilTomorrowMorning() }
+                } label: {
+                    Label("Pause", systemImage: "pause.circle")
+                }
+                Spacer()
+            }
+        }
+    }
+
+    @ViewBuilder
+    func noteList(_ items: [FileItem], emptyText: String) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(items) { note in
+                    HStack {
+                        Button { selected = note } label: {
+                            HStack {
+                                Image(systemName: "doc.text")
+                                Text(note.id.deletingPathExtension().lastPathComponent)
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Preview note")
+                        Spacer()
+                        Text(dateFmt.string(from: note.date))
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                        Button { openInObsidian(note, fallbackVault: model.vaultName) } label: {
+                            Image(systemName: "arrow.up.right.square")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Open in Obsidian")
+                        Button { model.reanalyze(note: note) } label: {
+                            if model.reanalyzingPath == note.id.path {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                            }
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(model.reanalyzingPath != nil)
+                        .help("Re-analyze from transcript")
+                        Button { NSWorkspace.shared.activateFileViewerSelecting([note.id]) } label: {
+                            Image(systemName: "magnifyingglass")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Show in Finder")
+                    }
+                }
+                if items.isEmpty {
+                    Text(emptyText).font(.caption).foregroundColor(.secondary)
+                }
+            }
+        }
+        .frame(maxHeight: 120)
+    }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = MonitorModel()
-    var statusItem: NSStatusItem!
-    let popover = NSPopover()
+    var statusItem: NSStatusItem?
+    var window: NSWindow?
     var timer: Timer?
     var tick = 0
+    var didFinishLaunching = false
+    var pendingShowWindow = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.action = #selector(togglePopover)
-        statusItem.button?.target = self
-
-        popover.behavior = .transient
-        popover.contentSize = NSSize(width: 460, height: 560)
-        popover.contentViewController = NSHostingController(rootView: MonitorView(model: model))
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem = item
+        if let button = item.button {
+            button.action = #selector(statusItemClicked(_:))
+            button.target = self
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
 
         model.refresh()
         updateIcon()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             self.tick += 1
-            if (self.popover.isShown && self.tick % 2 == 0) || self.tick % 5 == 0 {
+            let windowVisible = self.window?.isVisible == true
+            if (windowVisible && self.tick % 2 == 0) || self.tick % 5 == 0 {
                 self.model.refresh()
                 self.updateIcon()
             }
         }
+        didFinishLaunching = true
+        if pendingShowWindow {
+            pendingShowWindow = false
+            showMonitorWindow()
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        requestShowMonitorWindow()
+        return true
+    }
+
+    func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        requestShowMonitorWindow()
+        return true
+    }
+
+    func requestShowMonitorWindow() {
+        if didFinishLaunching {
+            showMonitorWindow()
+        } else {
+            pendingShowWindow = true
+        }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        sender.orderOut(nil)
+        return false
     }
 
     func updateIcon() {
         let symbolName: String
-        switch model.state {
-        case "idle": symbolName = "waveform"
-        case "checking": symbolName = "waveform.badge.magnifyingglass"
-        default: symbolName = "waveform.circle.fill"
+        if model.paused || model.state == "paused" {
+            symbolName = "pause.circle"
+        } else {
+            switch model.state {
+            case "idle": symbolName = "waveform"
+            case "checking": symbolName = "waveform.badge.magnifyingglass"
+            default: symbolName = "waveform.circle.fill"
+            }
         }
-        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Voice Memo Watcher")
-            ?? NSImage(systemSymbolName: "waveform", accessibilityDescription: "Voice Memo Watcher")
+        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Voice Memo Monitor")
+            ?? NSImage(systemSymbolName: "waveform", accessibilityDescription: "Voice Memo Monitor")
         image?.isTemplate = true
-        statusItem.button?.image = image
+        guard let button = statusItem?.button else { return }
+        button.image = image
 
-        let badge = statusBadge(model.state)
-        statusItem.button?.toolTip = model.busy
-            ? "Voice Memo Watcher: \(badge.0) \(model.file)"
-            : "Voice Memo Watcher: Idle"
-    }
-
-    @objc func togglePopover() {
-        if popover.isShown {
-            popover.performClose(nil)
-        } else if let button = statusItem.button {
-            model.refresh()
-            updateIcon()
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            NSApp.activate(ignoringOtherApps: true)
+        if model.paused {
+            let summary = model.pauseSummary.isEmpty ? "Paused" : model.pauseSummary
+            button.toolTip = "Voice Memo Monitor: \(summary)"
+        } else {
+            let badge = statusBadge(model.state)
+            button.toolTip = model.busy
+                ? "Voice Memo Monitor: \(badge.0) \(model.file)"
+                : "Voice Memo Monitor: Idle"
         }
     }
+
+    func ensureWindow() -> NSWindow {
+        if let window = window {
+            return window
+        }
+        let hosting = NSHostingController(rootView: MonitorView(model: model))
+        let created = NSWindow(contentViewController: hosting)
+        created.title = "Voice Memo Monitor"
+        created.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        created.setContentSize(NSSize(width: 480, height: 640))
+        created.isReleasedWhenClosed = false
+        created.delegate = self
+        created.center()
+        window = created
+        return created
+    }
+
+    func showMonitorWindow() {
+        guard didFinishLaunching else {
+            pendingShowWindow = true
+            return
+        }
+        model.refresh()
+        updateIcon()
+        let monitorWindow = ensureWindow()
+        if monitorWindow.isMiniaturized {
+            monitorWindow.deminiaturize(nil)
+        }
+        monitorWindow.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func buildStatusMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Open Monitor", action: #selector(openMonitorFromMenu), keyEquivalent: "")
+        menu.addItem(NSMenuItem.separator())
+        let scan = menu.addItem(withTitle: "Scan Now", action: #selector(scanNowFromMenu), keyEquivalent: "")
+        scan.isEnabled = !model.paused
+        menu.addItem(NSMenuItem.separator())
+        if model.paused {
+            let summary = model.pauseSummary.isEmpty ? "Paused" : model.pauseSummary
+            let pausedItem = NSMenuItem(title: summary, action: nil, keyEquivalent: "")
+            pausedItem.isEnabled = false
+            menu.addItem(pausedItem)
+            menu.addItem(withTitle: "Resume", action: #selector(resumeFromMenu), keyEquivalent: "")
+        } else {
+            menu.addItem(withTitle: "Pause until resumed", action: #selector(pauseUntilResumedFromMenu), keyEquivalent: "")
+            let timed = NSMenuItem(title: "Pause for", action: nil, keyEquivalent: "")
+            let submenu = NSMenu()
+            submenu.addItem(withTitle: "15 minutes", action: #selector(pause15FromMenu), keyEquivalent: "")
+            submenu.addItem(withTitle: "30 minutes", action: #selector(pause30FromMenu), keyEquivalent: "")
+            submenu.addItem(withTitle: "1 hour", action: #selector(pause60FromMenu), keyEquivalent: "")
+            submenu.addItem(withTitle: "2 hours", action: #selector(pause120FromMenu), keyEquivalent: "")
+            submenu.addItem(withTitle: "Until tomorrow morning", action: #selector(pauseTomorrowFromMenu), keyEquivalent: "")
+            timed.submenu = submenu
+            menu.addItem(timed)
+        }
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(withTitle: "Quit Monitor", action: #selector(quitFromMenu), keyEquivalent: "q")
+        for item in menu.items where item.action != nil {
+            item.target = self
+        }
+        for item in menu.items {
+            if let submenu = item.submenu {
+                for sub in submenu.items {
+                    sub.target = self
+                }
+            }
+        }
+        return menu
+    }
+
+    func showStatusMenu() {
+        guard let statusItem = statusItem else { return }
+        statusItem.menu = buildStatusMenu()
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    @objc func statusItemClicked(_ sender: Any?) {
+        let event = NSApp.currentEvent
+        let rightClick = event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
+        if rightClick {
+            showStatusMenu()
+        } else {
+            showMonitorWindow()
+        }
+    }
+
+    @objc func openMonitorFromMenu() { showMonitorWindow() }
+    @objc func scanNowFromMenu() { model.scanNow() }
+    @objc func pauseUntilResumedFromMenu() { model.pauseUntilResumed(); updateIcon() }
+    @objc func pause15FromMenu() { model.pause(for: 15 * 60); updateIcon() }
+    @objc func pause30FromMenu() { model.pause(for: 30 * 60); updateIcon() }
+    @objc func pause60FromMenu() { model.pause(for: 60 * 60); updateIcon() }
+    @objc func pause120FromMenu() { model.pause(for: 2 * 60 * 60); updateIcon() }
+    @objc func pauseTomorrowFromMenu() { model.pauseUntilTomorrowMorning(); updateIcon() }
+    @objc func resumeFromMenu() { model.resumeProcessing(); updateIcon() }
+    @objc func quitFromMenu() { NSApp.terminate(nil) }
 }
 
 let app = NSApplication.shared

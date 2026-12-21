@@ -25,7 +25,8 @@ rm -f \
   "$BIN_DIR/voice-memo-watcher.sh" \
   "$BIN_DIR/transcribe.sh" \
   "$BIN_DIR/summarize_transcript.py" \
-  "$BIN_DIR/write_snapshot.py"
+  "$BIN_DIR/write_snapshot.py" \
+  "$BIN_DIR/pause_control.py"
 
 cat <<EOF
 
