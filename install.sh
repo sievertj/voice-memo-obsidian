@@ -77,6 +77,7 @@ install -m 0755 "$REPO_DIR/scripts/voice-memo-watcher.sh" "$BIN_DIR/voice-memo-w
 install -m 0755 "$REPO_DIR/scripts/transcribe.sh" "$BIN_DIR/transcribe.sh"
 install -m 0755 "$REPO_DIR/scripts/summarize_transcript.py" "$BIN_DIR/summarize_transcript.py"
 install -m 0755 "$REPO_DIR/scripts/write_snapshot.py" "$BIN_DIR/write_snapshot.py"
+install -m 0755 "$REPO_DIR/scripts/pause_control.py" "$BIN_DIR/pause_control.py"
 
 echo "Building $WATCHER_APP..."
 mkdir -p "$WATCHER_APP/Contents/MacOS"
@@ -124,6 +125,8 @@ cat > "$MONITOR_APP/Contents/Info.plist" <<'PLIST'
   <string>com.voice-memo-obsidian.monitor</string>
   <key>CFBundleName</key>
   <string>VoiceMemoMonitor</string>
+  <key>CFBundleDisplayName</key>
+  <string>Voice Memo Monitor</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleVersion</key>

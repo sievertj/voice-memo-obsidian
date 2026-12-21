@@ -26,6 +26,7 @@ LOG="$STATE_DIR/watcher.log"
 LOCK="/tmp/voice-memo-watcher.lock"
 SNAPSHOT_BIN="$HOME/.local/bin/write_snapshot.py"
 TRANSCRIBE_BIN="$HOME/.local/bin/transcribe.sh"
+PAUSE_BIN="$HOME/.local/bin/pause_control.py"
 PYTHON_BIN="${PYTHON_BIN:-/usr/bin/python3}"
 [ -x "$PYTHON_BIN" ] || PYTHON_BIN="$(command -v python3)"
 
@@ -46,12 +47,70 @@ log() {
   printf '[%s] %s\n' "$(date '+%F %T')" "$*" >> "$LOG"
 }
 
-# shellcheck disable=SC2329  # invoked indirectly via trap EXIT
-cleanup() {
-  write_status "idle" "" || true
+refresh_snapshot() {
   if [ -x "$SNAPSHOT_BIN" ] || [ -f "$SNAPSHOT_BIN" ]; then
     "$PYTHON_BIN" "$SNAPSHOT_BIN" >/dev/null 2>&1 || true
   fi
+}
+
+pause_is_active() {
+  if [ -f "$PAUSE_BIN" ]; then
+    "$PYTHON_BIN" "$PAUSE_BIN" check >/dev/null 2>&1
+    return $?
+  fi
+  return 1
+}
+
+pause_label() {
+  if [ -f "$PAUSE_BIN" ]; then
+    "$PYTHON_BIN" "$PAUSE_BIN" status 2>/dev/null | "$PYTHON_BIN" -c '
+import json, sys, time
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    print("Paused")
+    raise SystemExit(0)
+until = data.get("paused_until")
+if until:
+    print("Paused until " + time.strftime("%H:%M", time.localtime(int(until))))
+else:
+    print("Paused until resumed")
+'
+  else
+    printf '%s\n' "Paused"
+  fi
+}
+
+# Count new Voice Memos without importing or marking them processed.
+count_pending_memos() {
+  local pending=0
+  local b
+  if [ ! -d "$VM_DIR" ] || ! ls "$VM_DIR" >/dev/null 2>&1; then
+    printf '%s\n' "0"
+    return 0
+  fi
+  if [ ! -f "$STATE" ]; then
+    printf '%s\n' "0"
+    return 0
+  fi
+  while IFS= read -r -d '' f; do
+    b="$(basename "$f")"
+    if grep -Fxq "$b" "$STATE"; then
+      continue
+    fi
+    pending=$((pending + 1))
+  done < <(find "$VM_DIR" -maxdepth 1 -type f \( -iname '*.m4a' -o -iname '*.qta' \) -print0)
+  printf '%s\n' "$pending"
+}
+
+# shellcheck disable=SC2329,SC2317  # invoked indirectly via trap EXIT
+cleanup() {
+  if pause_is_active; then
+    write_status "paused" "$(pause_label)" || true
+  else
+    write_status "idle" "" || true
+  fi
+  refresh_snapshot
   rm -rf "$LOCK"
 }
 
@@ -77,6 +136,18 @@ if [ -f "$CUTOFF_FILE" ]; then
 fi
 CUTOFF_DATE="${CUTOFF_DATE:-0}"
 CUTOFF_EPOCH="${CUTOFF_EPOCH:-0}"
+
+if pause_is_active; then
+  pending="$(count_pending_memos)"
+  label="$(pause_label)"
+  if [ "$pending" -gt 0 ]; then
+    label="$label ($pending waiting)"
+  fi
+  write_status "paused" "$label"
+  log "Paused: skipping import and transcription. Pending Voice Memos: $pending"
+  refresh_snapshot
+  exit 0
+fi
 
 write_status "checking" "Voice Memos"
 if ls "$VM_DIR" >/dev/null 2>&1; then
@@ -130,12 +201,16 @@ if ls "$VM_DIR" >/dev/null 2>&1; then
       fi
     done < <(find "$VM_DIR" -maxdepth 1 -type f \( -iname '*.m4a' -o -iname '*.qta' \) -print0)
 
-    if [ -f "$SNAPSHOT_BIN" ]; then
-      "$PYTHON_BIN" "$SNAPSHOT_BIN" >/dev/null 2>&1 || true
-    fi
+    refresh_snapshot
   fi
 else
   log "Voice Memos folder not readable; grant Full Disk Access to VoiceMemoWatcher.app in System Settings"
+fi
+
+if pause_is_active; then
+  log "Paused after import check: leaving queued audio for the next resume"
+  refresh_snapshot
+  exit 0
 fi
 
 first_audio=$(find "$AUDIO_DIR" -maxdepth 1 -type f \

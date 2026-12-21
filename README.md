@@ -9,7 +9,7 @@ No cloud APIs. No subscriptions. Your audio, transcripts, and notes stay on your
 Most local audio scripts either grant Full Disk Access to `/bin/bash` or Terminal (over-privileged) or keep a 12B+ LLM resident in RAM alongside Whisper (causing swap pressure on 16 GB Apple Silicon Macs). This pipeline solves both:
 
 - **Least-privilege macOS TCC boundary:** Full Disk Access is granted only to a tiny compiled C wrapper (`VoiceMemoWatcher.app`) that executes one fixed script path (`$HOME/.local/bin/voice-memo-watcher.sh`) and stays alive as the TCC responsible parent.
-- **Unprivileged menu bar UI (`snapshot.json`):** `VoiceMemoMonitor.app` requires zero macOS privacy permissions. The background watcher writes an atomic JSON snapshot to `~/.local/state/voice-memo-watcher/snapshot.json`, which the SwiftUI popover reads to render the queue, recent notes, inline previews, and `obsidian://` deep links.
+- **Unprivileged menu bar UI (`snapshot.json`):** `VoiceMemoMonitor.app` requires zero macOS privacy permissions. The background watcher writes an atomic JSON snapshot to `~/.local/state/voice-memo-watcher/snapshot.json`, which the SwiftUI monitor window reads to render the queue, today's notes, recent notes, inline previews, and `obsidian://` deep links.
 - **16 GB Apple Silicon memory hygiene:** `summarize_transcript.py` calls Ollama with `keep_alive: 0`, unloading the LLM from unified memory immediately after writing the note so MLX Whisper and your daily apps never fight for RAM.
 - **Two-way Obsidian wikilinks:** Each processed recording produces a clean summary note (`YYYYMMDD_Title.md`) linked to its full raw Whisper transcript (`Archive/YYYYMMDD_Title_transcript.md`), with a matching backlink and renamed archived audio file.
 - **Cutoff protection:** `install.sh` records today's date in `cutoff.env` so historical Voice Memos synced later from iCloud are never accidentally backfilled.
@@ -90,14 +90,17 @@ This installs the scripts into `~/.local/bin/`, compiles and ad-hoc signs `~/App
 
 `VoiceMemoMonitor.app` appears immediately as a waveform icon in your menu bar and does **not** need Full Disk Access.
 
+`VoiceMemoWatcher.app` is only the Full Disk Access helper. Opening it from Finder, Spotlight, or the Dock runs one background scan and does not show the monitor UI. Use the menu bar icon, or open `~/Applications/VoiceMemoMonitor.app`, to see the monitor window.
+
 ## How to Use It (Day-to-Day Workflow)
 
 1. **Record anywhere:** Record a voice note in Apple Voice Memos on your iPhone, Apple Watch, or Mac. iCloud syncs the recording into your Mac's Voice Memos container automatically. Recordings made before iOS 26 are saved as `.m4a`; from iOS 26 on, Voice Memos saves them as QuickTime Audio `.qta` (AAC audio in a QuickTime container). The watcher imports both and keeps the original extension.
-2. **Watch progress in the menu bar:** Click the waveform icon in your macOS menu bar to see live status (`Checking`, `Transcribing`, `Summarizing`, `Idle`), the current queue, and the live log. You can also click **Scan Now** to trigger a run immediately, or drop any `.m4a` / `.qta` / `.mp3` / `.wav` file directly into `VAULT_AUDIO_DIR`.
-3. **Preview inline:** Once finished, the new note appears at the top of **Recent Notes**. Click any note title to read the full Markdown summary right inside the popover, or hit **Copy** to copy it to your clipboard. Each summary is structured meeting documentation: an overview, detailed notes by topic (facts, numbers, dates, arguments, trade-offs), decisions with rationale, open questions and risks, and action items.
-4. **Jump straight to Obsidian:** Click **Open in Obsidian** (in the preview header or on any row) to open the note via `obsidian://`.
-5. **Re-analyze any note:** Click **Re-analyze** in the preview header (or the circular arrows icon on a row) to re-summarize an existing note from its archived transcript, for example after switching `OLLAMA_MODEL`. The note keeps its filename and transcript link, live progress (for example `chunk 2/3` or `merging 3 chunks`) shows next to the spinner, in the menu bar badge and in the Live Log, and the preview reloads when it is done. From a terminal: `python3 ~/.local/bin/summarize_transcript.py --reanalyze <path/to/note.md>`.
-6. **Follow two-way wikilinks:** Inside Obsidian, the summary note's **Quelle / Source** line links directly to `[[YYYYMMDD_Title_transcript|Transcript]]` in `Archive/`, and the raw Markdown transcript links right back to `[[YYYYMMDD_Title]]`.
+2. **Watch progress in the menu bar:** Click the waveform icon in your macOS menu bar to open the monitor window with live status (`Checking`, `Transcribing`, `Summarizing`, `Paused`, `Idle`), the current queue, today's notes, and the live log. Right-click the icon for **Open Monitor**, **Scan Now**, pause, and resume. You can also click **Scan Now** to trigger a run immediately, or drop any `.m4a` / `.qta` / `.mp3` / `.wav` file directly into `VAULT_AUDIO_DIR`. Closing the monitor window leaves the menu bar app running. Click the status item, choose **Open Monitor**, or open `VoiceMemoMonitor.app` again to bring the window back.
+3. **Preview inline:** Once finished, the new note appears under **Today** and at the top of **Recent Notes**. Click any note title to read the full Markdown summary right inside the monitor window, or hit **Copy** to copy it to your clipboard. Each summary is structured meeting documentation: an overview, detailed notes by topic (facts, numbers, dates, arguments, trade-offs), decisions with rationale, open questions and risks, and action items.
+4. **Pause processing:** Use **Pause** in the monitor window or the menu bar menu to pause until resumed, or to snooze for 15 minutes, 30 minutes, 1 hour, 2 hours, or until tomorrow morning. The menu bar icon and tooltip show the paused state and resume time. Voice memos recorded while paused stay unmarked and are imported after you click **Resume**, or automatically when a timed pause expires.
+5. **Jump straight to Obsidian:** Click **Open in Obsidian** (in the preview header or on any row) to open the note via `obsidian://`.
+6. **Re-analyze any note:** Click **Re-analyze** in the preview header (or the circular arrows icon on a row) to re-summarize an existing note from its archived transcript, for example after switching `OLLAMA_MODEL`. The note keeps its filename and transcript link, live progress (for example `chunk 2/3` or `merging 3 chunks`) shows next to the spinner, in the menu bar badge and in the Live Log, and the preview reloads when it is done. From a terminal: `python3 ~/.local/bin/summarize_transcript.py --reanalyze <path/to/note.md>`.
+7. **Follow two-way wikilinks:** Inside Obsidian, the summary note's **Quelle / Source** line links directly to `[[YYYYMMDD_Title_transcript|Transcript]]` in `Archive/`, and the raw Markdown transcript links right back to `[[YYYYMMDD_Title]]`.
 
 ## Configuration
 
@@ -135,6 +138,7 @@ All settings live in `~/.config/voice-memo-obsidian/config.env`:
 │   ├── transcribe.sh                           # MLX Whisper transcription and archival
 │   ├── summarize_transcript.py                 # Local Ollama summarizer with keep_alive: 0
 │   ├── write_snapshot.py                       # Atomic snapshot.json writer for the menu bar UI
+│   ├── pause_control.py                        # Shared pause / timed-pause state for UI and scripts
 │   └── version.sh                              # Next release version from git tags and commit markers
 ├── CONTRIBUTING.md                             # Chill 2-branch workflow (dev -> main) & DCO
 ├── CODE_OF_CONDUCT.md                          # Community guidelines
@@ -150,7 +154,18 @@ All settings live in `~/.config/voice-memo-obsidian/config.env`:
   ```bash
   launchctl kickstart -k "gui/$(id -u)/com.voice-memo-obsidian.monitor"
   ```
-- **Inspect logs:** All logs live in `~/.local/state/voice-memo-watcher/` (`watcher.log`, `launchd.err.log`, `monitor.err.log`).
+- **Monitor window closed and will not reopen:** Click the menu bar icon, right-click it and choose **Open Monitor**, or open `~/Applications/VoiceMemoMonitor.app`. Opening `VoiceMemoWatcher.app` only runs the background importer.
+- **Today's notes missing after a successful transcription:** Confirm `~/.local/state/voice-memo-watcher/snapshot.json` was refreshed, then reopen the monitor window. After pulling this change, rebuild the monitor with `./install.sh`.
+- **Rebuild only the monitor app on macOS** (does not rebuild or re-sign `VoiceMemoWatcher.app`):
+  ```bash
+  mkdir -p "$HOME/Applications/VoiceMemoMonitor.app/Contents/MacOS"
+  swiftc -O macos/VoiceMemoMonitor.swift -framework AppKit -framework SwiftUI \
+    -o "$HOME/Applications/VoiceMemoMonitor.app/Contents/MacOS/VoiceMemoMonitor"
+  codesign --force --sign - "$HOME/Applications/VoiceMemoMonitor.app"
+  launchctl kickstart -k "gui/$(id -u)/com.voice-memo-obsidian.monitor"
+  ```
+  A full `./install.sh` also reinstalls scripts, including `pause_control.py`.
+- **Inspect logs:** All logs live in `~/.local/state/voice-memo-watcher/` (`watcher.log`, `launchd.err.log`, `monitor.err.log`). Pause state lives in `pause.json` in the same folder.
 
 ## Uninstall
 
