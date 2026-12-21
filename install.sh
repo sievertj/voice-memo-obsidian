@@ -26,7 +26,7 @@ if [ "$(uname -m)" != "arm64" ]; then
   echo "WARNING: Apple Silicon (arm64) is recommended for MLX Whisper." >&2
 fi
 
-for tool in clang swiftc python3 codesign launchctl; do
+for tool in clang swiftc python3 codesign launchctl shasum; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "ERROR: Required tool not found: $tool (install Xcode Command Line Tools with: xcode-select --install)" >&2
     exit 1
@@ -79,13 +79,28 @@ install -m 0755 "$REPO_DIR/scripts/summarize_transcript.py" "$BIN_DIR/summarize_
 install -m 0755 "$REPO_DIR/scripts/write_snapshot.py" "$BIN_DIR/write_snapshot.py"
 install -m 0755 "$REPO_DIR/scripts/pause_control.py" "$BIN_DIR/pause_control.py"
 
-echo "Building $WATCHER_APP..."
-mkdir -p "$WATCHER_APP/Contents/MacOS"
-clang -O2 -std=c11 -Wall -Wextra -Werror \
-  "$REPO_DIR/macos/VoiceMemoWatcher.c" \
-  -o "$WATCHER_APP/Contents/MacOS/VoiceMemoWatcher"
+WATCHER_SOURCE="$REPO_DIR/macos/VoiceMemoWatcher.c"
+WATCHER_HASH_FILE="$STATE_DIR/VoiceMemoWatcher.c.sha256"
+WATCHER_SOURCE_HASH="$(shasum -a 256 "$WATCHER_SOURCE" | awk '{print $1}')"
+STORED_WATCHER_HASH=""
+if [ -f "$WATCHER_HASH_FILE" ]; then
+  STORED_WATCHER_HASH="$(tr -d '[:space:]' < "$WATCHER_HASH_FILE")"
+fi
 
-cat > "$WATCHER_APP/Contents/Info.plist" <<'PLIST'
+if [ -d "$WATCHER_APP" ] && [ -n "$STORED_WATCHER_HASH" ] && [ "$STORED_WATCHER_HASH" = "$WATCHER_SOURCE_HASH" ]; then
+  echo "Skipping $WATCHER_APP rebuild; VoiceMemoWatcher.c hash is unchanged."
+elif [ -d "$WATCHER_APP" ] && [ -z "$STORED_WATCHER_HASH" ]; then
+  echo "Keeping existing $WATCHER_APP to preserve Full Disk Access."
+  echo "Recording VoiceMemoWatcher.c SHA-256 without rebuilding or re-signing the app."
+  printf '%s\n' "$WATCHER_SOURCE_HASH" > "$WATCHER_HASH_FILE"
+else
+  echo "Building $WATCHER_APP..."
+  mkdir -p "$WATCHER_APP/Contents/MacOS"
+  clang -O2 -std=c11 -Wall -Wextra -Werror \
+    "$WATCHER_SOURCE" \
+    -o "$WATCHER_APP/Contents/MacOS/VoiceMemoWatcher"
+
+  cat > "$WATCHER_APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -105,11 +120,14 @@ cat > "$WATCHER_APP/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
-codesign --force --sign - "$WATCHER_APP"
+  codesign --force --sign - "$WATCHER_APP"
+  printf '%s\n' "$WATCHER_SOURCE_HASH" > "$WATCHER_HASH_FILE"
+fi
 
 echo "Building $MONITOR_APP..."
 mkdir -p "$MONITOR_APP/Contents/MacOS"
 swiftc -O \
+  -target "$(uname -m)-apple-macos14.0" \
   "$REPO_DIR/macos/VoiceMemoMonitor.swift" \
   -framework AppKit -framework SwiftUI \
   -o "$MONITOR_APP/Contents/MacOS/VoiceMemoMonitor"

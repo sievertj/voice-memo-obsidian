@@ -227,7 +227,7 @@ final class MonitorModel: ObservableObject {
         var st = "idle"
         var currentFile = ""
         var running = false
-        var pause = loadPauseState()
+        let pause = loadPauseState()
         if pause.paused == false && paused {
             // A timed pause just expired. Kick the watcher so waiting memos are imported.
             scanNow()
@@ -741,14 +741,17 @@ struct MonitorView: View {
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = MonitorModel()
-    var statusItem: NSStatusItem!
+    var statusItem: NSStatusItem?
     var window: NSWindow?
     var timer: Timer?
     var tick = 0
+    var didFinishLaunching = false
+    var pendingShowWindow = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let button = statusItem.button {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem = item
+        if let button = item.button {
             button.action = #selector(statusItemClicked(_:))
             button.target = self
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -765,6 +768,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.updateIcon()
             }
         }
+        didFinishLaunching = true
+        if pendingShowWindow {
+            pendingShowWindow = false
+            showMonitorWindow()
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -772,13 +780,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showMonitorWindow()
+        requestShowMonitorWindow()
         return true
     }
 
     func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
-        showMonitorWindow()
+        requestShowMonitorWindow()
         return true
+    }
+
+    func requestShowMonitorWindow() {
+        if didFinishLaunching {
+            showMonitorWindow()
+        } else {
+            pendingShowWindow = true
+        }
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -800,14 +816,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Voice Memo Monitor")
             ?? NSImage(systemSymbolName: "waveform", accessibilityDescription: "Voice Memo Monitor")
         image?.isTemplate = true
-        statusItem.button?.image = image
+        guard let button = statusItem?.button else { return }
+        button.image = image
 
         if model.paused {
             let summary = model.pauseSummary.isEmpty ? "Paused" : model.pauseSummary
-            statusItem.button?.toolTip = "Voice Memo Monitor: \(summary)"
+            button.toolTip = "Voice Memo Monitor: \(summary)"
         } else {
             let badge = statusBadge(model.state)
-            statusItem.button?.toolTip = model.busy
+            button.toolTip = model.busy
                 ? "Voice Memo Monitor: \(badge.0) \(model.file)"
                 : "Voice Memo Monitor: Idle"
         }
@@ -830,6 +847,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showMonitorWindow() {
+        guard didFinishLaunching else {
+            pendingShowWindow = true
+            return
+        }
         model.refresh()
         updateIcon()
         let monitorWindow = ensureWindow()
@@ -881,6 +902,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showStatusMenu() {
+        guard let statusItem = statusItem else { return }
         statusItem.menu = buildStatusMenu()
         statusItem.button?.performClick(nil)
         statusItem.menu = nil

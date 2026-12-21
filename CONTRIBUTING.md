@@ -44,7 +44,7 @@ python3 -m py_compile scripts/summarize_transcript.py scripts/write_snapshot.py 
 clang -fsyntax-only -std=c11 -Wall -Wextra -Werror macos/VoiceMemoWatcher.c
 
 # SwiftUI menu bar app check (on macOS)
-swiftc -typecheck macos/VoiceMemoMonitor.swift
+swiftc -typecheck -target "$(uname -m)-apple-macos14.0" macos/VoiceMemoMonitor.swift
 ```
 
 ## Pull Request Guidelines

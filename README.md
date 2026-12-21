@@ -159,7 +159,7 @@ All settings live in `~/.config/voice-memo-obsidian/config.env`:
 - **Rebuild only the monitor app on macOS** (does not rebuild or re-sign `VoiceMemoWatcher.app`):
   ```bash
   mkdir -p "$HOME/Applications/VoiceMemoMonitor.app/Contents/MacOS"
-  swiftc -O macos/VoiceMemoMonitor.swift -framework AppKit -framework SwiftUI \
+  swiftc -O -target "$(uname -m)-apple-macos14.0" macos/VoiceMemoMonitor.swift -framework AppKit -framework SwiftUI \
     -o "$HOME/Applications/VoiceMemoMonitor.app/Contents/MacOS/VoiceMemoMonitor"
   codesign --force --sign - "$HOME/Applications/VoiceMemoMonitor.app"
   launchctl kickstart -k "gui/$(id -u)/com.voice-memo-obsidian.monitor"
